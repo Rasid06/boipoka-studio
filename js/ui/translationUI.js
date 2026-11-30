@@ -1,0 +1,838 @@
+/**
+ * BoiPoka Studio v7 — Translation Lookup, Floating Tooltip & Page AI Studio UI
+ */
+
+import { aiProvider } from '../api/aiProvider.js';
+import { LANGUAGE_CODES } from '../config/constants.js';
+import { getFontStackForLanguage, getTextDirection } from '../config/languageRegistry.js';
+import { eventBus } from '../core/eventBus.js';
+import { stateManager } from '../core/stateManager.js';
+import { getLanguageDisplayName } from '../language/languageConfig.js';
+import { ocrManager } from '../ocr/ocrManager.js';
+import { pageManager } from '../pdf/pageManager.js';
+import { settingsManager } from '../storage/settingsManager.js';
+import { translationManager } from '../translation/translationManager.js';
+import { audioPlayer } from '../utils/audioPlayer.js';
+import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
+
+export class TranslationUI {
+  init({ onSaveWord, onOpenSettings, onSwitchTab, onRefreshIcons }) {
+    this.callbacks = { onSaveWord, onOpenSettings, onSwitchTab, onRefreshIcons };
+    this.errorCallbacks = {};
+
+    this.els = {
+      // Manual Search & Lookup Tab
+      manualSearchForm: document.getElementById('manualSearchForm'),
+      manualSearchInput: document.getElementById('manualSearchInput'),
+      lookupSourceBadge: document.getElementById('lookupSourceBadge'),
+      sidebarLookupEmpty: document.getElementById('sidebarLookupEmpty'),
+      sidebarLookupLoading: document.getElementById('sidebarLookupLoading'),
+      sidebarLookupLoadingText: document.getElementById('sidebarLookupLoadingText'),
+      sidebarLookupError: document.getElementById('sidebarLookupError'),
+      sidebarLookupContent: document.getElementById('sidebarLookupContent'),
+      sbWordTitle: document.getElementById('sbWordTitle'),
+      sbPhonetic: document.getElementById('sbPhonetic'),
+      sbPos: document.getElementById('sbPos'),
+      sbSpeakBtn: document.getElementById('sbSpeakBtn'),
+      sbSpeakBnBtn: document.getElementById('sbSpeakBnBtn'),
+      sbCopyBtn: document.getElementById('sbCopyBtn'),
+      sbSaveBtn: document.getElementById('sbSaveBtn'),
+      sbBanglaLabel: document.getElementById('sbBanglaLabel'),
+      sbQcBadge: document.getElementById('sbQcBadge'),
+      sbBanglaMeaning: document.getElementById('sbBanglaMeaning'),
+      sbCoreMeaningsWrapper: document.getElementById('sbCoreMeaningsWrapper'),
+      sbCoreMeanings: document.getElementById('sbCoreMeanings'),
+      sbNuanceWrapper: document.getElementById('sbNuanceWrapper'),
+      sbNuanceText: document.getElementById('sbNuanceText'),
+      sbBookContextWrapper: document.getElementById('sbBookContextWrapper'),
+      sbBookContextText: document.getElementById('sbBookContextText'),
+      sbEnglishDetails: document.getElementById('sbEnglishDetails'),
+      sbDefinition: document.getElementById('sbDefinition'),
+      sbExampleWrapper: document.getElementById('sbExampleWrapper'),
+      sbExample: document.getElementById('sbExample'),
+      recentHistoryList: document.getElementById('recentHistoryList'),
+      clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+
+      // Floating Tooltip
+      floatingTooltip: document.getElementById('floatingTooltip'),
+      ttModeBadge: document.getElementById('ttModeBadge'),
+      ttPos: document.getElementById('ttPos'),
+      ttEnglishText: document.getElementById('ttEnglishText'),
+      ttSpeakBtn: document.getElementById('ttSpeakBtn'),
+      ttSpeakBnBtn: document.getElementById('ttSpeakBnBtn'),
+      ttQcBadge: document.getElementById('ttQcBadge'),
+      ttCopyBtn: document.getElementById('ttCopyBtn'),
+      ttSaveBtn: document.getElementById('ttSaveBtn'),
+      ttCloseBtn: document.getElementById('ttCloseBtn'),
+      ttLoadingBox: document.getElementById('ttLoadingBox'),
+      ttLoadingLabel: document.getElementById('ttLoadingLabel'),
+      ttErrorCard: document.getElementById('ttErrorCard'),
+      ttResultBox: document.getElementById('ttResultBox'),
+      ttBanglaText: document.getElementById('ttBanglaText'),
+      ttExtraMeta: document.getElementById('ttExtraMeta'),
+      ttCoreMeanings: document.getElementById('ttCoreMeanings'),
+      ttNuanceNote: document.getElementById('ttNuanceNote'),
+      ttEnglishDef: document.getElementById('ttEnglishDef'),
+      ttSimplifyBtn: document.getElementById('ttSimplifyBtn'),
+      ttToggleLiteralBtn: document.getElementById('ttToggleLiteralBtn'),
+      ttToggleLiteralLabel: document.getElementById('ttToggleLiteralLabel'),
+
+      // Page AI Tab
+      pageAiCurrentLabel: document.getElementById('pageAiCurrentLabel'),
+      pageAiTargetPageInput: document.getElementById('pageAiTargetPageInput'),
+      bnFontDecBtn: document.getElementById('bnFontDecBtn'),
+      bnFontIncBtn: document.getElementById('bnFontIncBtn'),
+      copyPageAiBtn: document.getElementById('copyPageAiBtn'),
+      summaryDepthBar: document.getElementById('summaryDepthBar'),
+      summaryDepthConciseBtn: document.getElementById('summaryDepthConciseBtn'),
+      summaryDepthDetailedBtn: document.getElementById('summaryDepthDetailedBtn'),
+      pageAiPageMismatchBar: document.getElementById('pageAiPageMismatchBar'),
+      pageAiMismatchText: document.getElementById('pageAiMismatchText'),
+      pageAiMismatchRefreshBtn: document.getElementById('pageAiMismatchRefreshBtn'),
+      pageAiEmptyState: document.getElementById('pageAiEmptyState'),
+      pageAiStartSummaryBtn: document.getElementById('pageAiStartSummaryBtn'),
+      pageAiStartTranslateBtn: document.getElementById('pageAiStartTranslateBtn'),
+      pageAiLoading: document.getElementById('pageAiLoading'),
+      pageAiLoadingTitle: document.getElementById('pageAiLoadingTitle'),
+      pageAiLoadingSub: document.getElementById('pageAiLoadingSub'),
+      pageAiOutputContainer: document.getElementById('pageAiOutputContainer'),
+      subTranslatePageBtn: document.getElementById('subTranslatePageBtn'),
+      subSummarizePageBtn: document.getElementById('subSummarizePageBtn'),
+      vocabSidebar: document.getElementById('vocabSidebar')
+    };
+
+    this._bindEvents();
+  }
+
+  _bindEvents() {
+    this.els.manualSearchForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = this.els.manualSearchInput?.value.trim();
+      if (text) translationManager.lookup(text);
+    });
+
+    this.els.sbSpeakBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().currentLookup;
+      if (cur?.english) audioPlayer.speakForLanguage(cur.english, cur.sourceLanguage || 'en', { id: 'sidebar-source' });
+    });
+    this.els.sbSpeakBnBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().currentLookup;
+      if (!cur?.bangla) return;
+      audioPlayer.speakForLanguage(cur.bangla, cur.targetLanguage || LANGUAGE_CODES.BN, { id: 'sidebar-lookup' });
+    });
+    this.els.sbCopyBtn?.addEventListener('click', () => {
+      const text = stateManager.getState().currentLookup?.bangla;
+      if (text) {
+        copyTextToClipboard(text);
+        eventBus.emit('toast', 'Copied translation');
+      }
+    });
+    this.els.sbSaveBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().currentLookup;
+      if (cur) this.callbacks.onSaveWord?.(cur);
+    });
+    this.els.clearHistoryBtn?.addEventListener('click', () => {
+      stateManager.getState().history = [];
+      this.renderRecentHistory();
+    });
+    this.els.recentHistoryList?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.history-item-btn');
+      if (!btn) return;
+      const item = stateManager.getState().history[parseInt(btn.dataset.historyIdx, 10)];
+      if (item) {
+        stateManager.getState().currentLookup = item;
+        this.renderLookupResult(item, false);
+      }
+    });
+
+    // Tooltip actions
+    this.els.ttCloseBtn?.addEventListener('click', () => this.hideTooltip());
+    this.els.ttSpeakBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().currentLookup;
+      const text = cur?.english || this.els.ttEnglishText?.textContent;
+      if (text) audioPlayer.speakForLanguage(text, cur?.sourceLanguage || 'en', { id: 'tooltip-source' });
+    });
+    this.els.ttSpeakBnBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().currentLookup;
+      const text = cur?.bangla || this.els.ttBanglaText?.textContent;
+      if (!text) return;
+      audioPlayer.speakForLanguage(text, cur?.targetLanguage || LANGUAGE_CODES.BN, { id: 'tooltip-lookup' });
+    });
+    this.els.ttCopyBtn?.addEventListener('click', () => {
+      const text = stateManager.getState().currentLookup?.bangla;
+      if (text) {
+        copyTextToClipboard(text);
+        eventBus.emit('toast', 'Copied translation');
+      }
+    });
+    this.els.ttSaveBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().currentLookup;
+      if (cur) this.callbacks.onSaveWord?.(cur);
+    });
+    this.els.ttSimplifyBtn?.addEventListener('click', () => {
+      const last = stateManager.getState().lastLookupRequest;
+      if (!last) return;
+      translationManager.lookup(last.rawText, {
+        contextSentence: last.contextSentence,
+        forceMode: 'book-ai',
+        simplify: true,
+        rect: stateManager.getState().lastSelectionRect
+      });
+    });
+    this.els.ttToggleLiteralBtn?.addEventListener('click', () => {
+      const state = stateManager.getState();
+      const last = state.lastLookupRequest;
+      if (!last) return;
+      const nextMode = state.currentLookup?.modeUsed === 'book-ai' ? 'basic' : 'book-ai';
+      translationManager.lookup(last.rawText, {
+        contextSentence: last.contextSentence,
+        forceMode: nextMode,
+        rect: state.lastSelectionRect
+      });
+    });
+
+    // Delegated error card handlers
+    const bindErr = (el, scope) => {
+      el?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.err-card-btn');
+        if (!btn) return;
+        const act = btn.dataset.errAction;
+        const cbs = this.errorCallbacks[scope] || {};
+        if (act === 'settings') this.callbacks.onOpenSettings?.();
+        else if (act === 'retry') cbs.onRetry?.();
+        else if (act === 'fallback') cbs.onFallback?.();
+      });
+    };
+    bindErr(this.els.sidebarLookupError, 'sidebar');
+    bindErr(this.els.ttErrorCard, 'tooltip');
+
+    // Page AI Studio bindings
+    this.els.subTranslatePageBtn?.addEventListener('click', () => {
+      this.els.vocabSidebar?.classList.remove('hidden');
+      this.els.vocabSidebar?.classList.add('flex');
+      this.callbacks.onSwitchTab?.('pageai');
+      translationManager.runPageAi('translate', stateManager.getState().currentPage);
+    });
+    this.els.subSummarizePageBtn?.addEventListener('click', () => {
+      this.els.vocabSidebar?.classList.remove('hidden');
+      this.els.vocabSidebar?.classList.add('flex');
+      this.callbacks.onSwitchTab?.('pageai');
+      translationManager.runPageAi('summary', stateManager.getState().currentPage);
+    });
+    this.els.pageAiStartSummaryBtn?.addEventListener('click', () =>
+      translationManager.runPageAi('summary', stateManager.getState().currentPage)
+    );
+    this.els.pageAiStartTranslateBtn?.addEventListener('click', () =>
+      translationManager.runPageAi('translate', stateManager.getState().currentPage)
+    );
+    this.els.pageAiTargetPageInput?.addEventListener('change', () => {
+      const state = stateManager.getState();
+      if (!state.pdfDoc) return;
+      const target = Math.max(1, Math.min(state.totalPages, parseInt(this.els.pageAiTargetPageInput.value, 10) || state.currentPage));
+      this.els.pageAiTargetPageInput.value = target;
+      translationManager.runPageAi(state.pageAiActiveAction, target);
+    });
+    this.els.pageAiMismatchRefreshBtn?.addEventListener('click', () => {
+      const state = stateManager.getState();
+      translationManager.runPageAi(state.pageAiActiveAction, state.currentPage);
+    });
+    this.els.summaryDepthConciseBtn?.addEventListener('click', () => {
+      this.setSummaryDepth('concise');
+      const state = stateManager.getState();
+      if (state.pdfDoc && state.pageAiActiveAction === 'summary') translationManager.runPageAi('summary');
+    });
+    this.els.summaryDepthDetailedBtn?.addEventListener('click', () => {
+      this.setSummaryDepth('detailed');
+      const state = stateManager.getState();
+      if (state.pdfDoc && state.pageAiActiveAction === 'summary') translationManager.runPageAi('summary');
+    });
+    document.querySelectorAll('.page-ai-action-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setActivePageAiButton(btn.dataset.pageAction);
+        translationManager.runPageAi(btn.dataset.pageAction);
+      });
+    });
+    this.els.bnFontDecBtn?.addEventListener('click', () => this.updateBnFontSize(-1));
+    this.els.bnFontIncBtn?.addEventListener('click', () => this.updateBnFontSize(1));
+    this.els.copyPageAiBtn?.addEventListener('click', () => {
+      const txt = stateManager.getState().lastPageAiPlainText;
+      if (!txt) {
+        eventBus.emit('toast', 'Nothing to copy yet');
+        return;
+      }
+      copyTextToClipboard(txt);
+      eventBus.emit('toast', 'Copied Page AI output');
+    });
+
+    this.els.pageAiOutputContainer?.addEventListener('click', (e) => {
+      const errBtn = e.target.closest('.err-card-btn');
+      if (errBtn) {
+        const act = errBtn.dataset.errAction;
+        const cbs = this.errorCallbacks.pageai || {};
+        if (act === 'settings') this.callbacks.onOpenSettings?.();
+        else if (act === 'retry') cbs.onRetry?.();
+        else if (act === 'fallback') cbs.onFallback?.();
+        return;
+      }
+      const uiBtn = e.target.closest('[data-page-ui-action]');
+      if (!uiBtn) return;
+      const act = uiBtn.dataset.pageUiAction;
+      const state = stateManager.getState();
+
+      if (act === 'run-ocr') {
+        ocrManager.enqueue(parseInt(uiBtn.dataset.pageNum, 10) || state.currentPage, { includeNeighbors: false });
+      } else if (act === 'toggle-page-audio') {
+        audioPlayer.speakForLanguage(state.lastPageAiPlainText, state.targetLanguage || LANGUAGE_CODES.BN, { id: 'page-translate' });
+      } else if (act === 'audio-speed') {
+        const sp = Number(uiBtn.dataset.audioSpeed) || 1.0;
+        state.bnSpeed = sp;
+        settingsManager.save(state);
+        eventBus.emit('toast', `Audio speed: ${sp}x`);
+        if (state.audioState.isPlaying && state.audioState.activeId === 'page-translate') {
+          audioPlayer.speakBangla(state.lastPageAiPlainText, { id: 'page-translate', rateOverride: sp });
+        }
+      } else if (act === 'speak-en') {
+        audioPlayer.speakEnglish(uiBtn.dataset.speakWord);
+      } else if (act === 'speak-bn') {
+        audioPlayer.toggleBangla(uiBtn.dataset.speakBn, { id: uiBtn.dataset.bnAudioId });
+      } else if (act === 'save-vocab') {
+        const item = state.lastRenderedPageVocab[parseInt(uiBtn.dataset.saveIdx, 10)];
+        const pNum = parseInt(uiBtn.dataset.pageNum, 10) || state.currentPage;
+        if (item) {
+          this.callbacks.onSaveWord?.({
+            english: item.word,
+            bangla: item.meaning || item.bangla,
+            pos: item.pos || 'word',
+            def: item.note || '',
+            contextSentence: `Page ${pNum} of ${state.pdfName}`
+          });
+        }
+      } else if (act === 'speak-gist') {
+        if (state.lastRenderedSummaryMeta?.englishGist) {
+          audioPlayer.speakEnglish(state.lastRenderedSummaryMeta.englishGist);
+        }
+      } else if (act === 'speak-summary-bn') {
+        if (state.lastRenderedSummaryMeta?.summarySpeech) {
+          audioPlayer.toggleBangla(state.lastRenderedSummaryMeta.summarySpeech, { id: 'page-summary' });
+        }
+      } else if (act === 'summary-prev' || act === 'summary-next') {
+        const target = parseInt(uiBtn.dataset.targetPage, 10);
+        if (target) {
+          pageManager.scrollToPage(target);
+          translationManager.runPageAi('summary', target);
+        }
+      }
+    });
+
+    // EventBus subscriptions
+    eventBus.on('lookup:loading', (p) => this.renderLookupLoading(p));
+    eventBus.on('lookup:partial', (p) => this.renderPartialLookup(p));
+    eventBus.on('lookup:result', ({ result, showTooltip }) => this.renderLookupResult(result, showTooltip));
+    eventBus.on('lookup:error', (p) => this.renderLookupError(p));
+    eventBus.on('quality:updated', ({ lookupResult }) => {
+      if (stateManager.getState().currentLookup?.english === lookupResult?.english) {
+        this.updateQcBadges(lookupResult.qcStatus);
+        if (this.els.sbBanglaMeaning) this.els.sbBanglaMeaning.textContent = lookupResult.bangla;
+        if (!this.els.floatingTooltip?.classList.contains('hidden') && this.els.ttBanglaText) {
+          this.els.ttBanglaText.textContent = lookupResult.bangla;
+          const rect = stateManager.getState().lastSelectionRect;
+          if (rect) this.positionTooltip(rect);
+        }
+      }
+    });
+    eventBus.on('pageAi:loading', (p) => this.renderPageAiLoading(p));
+    eventBus.on('pageAi:result', (p) => this.renderPageAiResult(p));
+    eventBus.on('pageAi:error', (p) => this.renderPageAiError(p));
+    eventBus.on('page:changed', () => this.syncPageAiHeader());
+  }
+
+  renderErrorCardHtml(err, scope) {
+    const badge = err.httpStatus ? `⚠️ AI Error (HTTP ${err.httpStatus})` : `⚠️ ${err.code || 'AI Notice'}`;
+    return `
+      <div class="rounded-xl bg-rose-950/45 border border-rose-500/40 p-3 space-y-2 text-left select-text">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 border border-rose-500/35 text-[10px] font-semibold">${escapeHtml(badge)}</span>
+          <span class="text-[10px] font-mono text-rose-300/80">${escapeHtml(aiProvider.getActiveModel())}</span>
+        </div>
+        <p class="text-[11px] text-rose-100 leading-relaxed break-words">${escapeHtml(err.userMessage || err.message)}</p>
+        ${err.fixHint ? `<p class="text-[11px] text-amber-200 bg-zinc-950/60 border border-amber-500/20 rounded-lg px-2.5 py-1.5"><span class="font-semibold text-amber-300">How to fix:</span> ${escapeHtml(err.fixHint)}</p>` : ''}
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button data-err-action="settings" data-err-scope="${escapeHtml(scope)}" class="err-card-btn px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition">⚙️ Settings</button>
+          <button data-err-action="retry" data-err-scope="${escapeHtml(scope)}" class="err-card-btn px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 text-[11px] font-medium transition">🔄 Retry</button>
+          <button data-err-action="fallback" data-err-scope="${escapeHtml(scope)}" class="err-card-btn px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 text-[11px] font-medium transition">⚡ Use Instant</button>
+        </div>
+      </div>
+    `;
+  }
+
+  renderLookupLoading({ text, rect, mode, simplify, offlinePreview, targetLanguage }) {
+    const tgtLabel = getLanguageDisplayName(targetLanguage);
+    if (rect) {
+      if (offlinePreview && mode === 'book-ai') {
+        this.renderTooltip({
+          english: text,
+          bangla: offlinePreview.translated,
+          nuance: `📖 Translating in context to ${tgtLabel}...`,
+          pos: offlinePreview.pos,
+          def: offlinePreview.def,
+          source: '⚡ Preview • AI Loading...',
+          modeUsed: 'book-ai',
+          isSimplified: simplify
+        });
+      } else {
+        this.els.ttEnglishText.textContent = text;
+        this.els.ttPos.textContent = '';
+        this.els.ttModeBadge.textContent = mode === 'book-ai' ? `📖 Book-Grade AI → ${tgtLabel}` : `⚡ Instant → ${tgtLabel}`;
+        this.els.ttLoadingLabel.textContent = `Translating to ${tgtLabel} (${aiProvider.getActiveModel()})...`;
+        this.els.ttLoadingBox.classList.remove('hidden');
+        this.els.ttErrorCard.classList.add('hidden');
+        this.els.ttResultBox.classList.add('hidden');
+        this.els.floatingTooltip.classList.remove('hidden');
+        this.positionTooltip(rect);
+      }
+    }
+
+    this.els.sidebarLookupEmpty?.classList.add('hidden');
+    this.els.sidebarLookupContent?.classList.add('hidden');
+    this.els.sidebarLookupError?.classList.add('hidden');
+    this.els.sidebarLookupLoading?.classList.remove('hidden');
+    if (this.els.sidebarLookupLoadingText) {
+      this.els.sidebarLookupLoadingText.textContent = `Translating to ${tgtLabel}...`;
+    }
+  }
+
+  renderPartialLookup({ text, partialText, rect }) {
+    this.els.sidebarLookupLoading?.classList.add('hidden');
+    this.els.sidebarLookupContent?.classList.remove('hidden');
+    if (this.els.sbWordTitle) this.els.sbWordTitle.textContent = text;
+    if (this.els.sbBanglaMeaning) this.els.sbBanglaMeaning.textContent = partialText;
+    if (rect) {
+      this.els.ttLoadingBox?.classList.add('hidden');
+      this.els.ttResultBox?.classList.remove('hidden');
+      if (this.els.ttBanglaText) this.els.ttBanglaText.textContent = partialText;
+      this.positionTooltip(rect);
+    }
+  }
+
+  renderLookupResult(result, showTooltip = false) {
+    this.els.sidebarLookupLoading?.classList.add('hidden');
+    this.els.sidebarLookupEmpty?.classList.add('hidden');
+    this.els.sidebarLookupError?.classList.add('hidden');
+    this.els.sidebarLookupContent?.classList.remove('hidden');
+
+    if (this.els.lookupSourceBadge) this.els.lookupSourceBadge.textContent = result.source;
+    if (this.els.sbWordTitle) this.els.sbWordTitle.textContent = result.english;
+    if (this.els.sbPhonetic) {
+      this.els.sbPhonetic.textContent = result.phonetic || '';
+      this.els.sbPhonetic.classList.toggle('hidden', !result.phonetic);
+    }
+    if (this.els.sbPos) this.els.sbPos.textContent = result.pos || (result.isWord ? 'word' : 'passage');
+
+    const tgtLabel = getLanguageDisplayName(result.targetLanguage || LANGUAGE_CODES.BN);
+    const srcLabel = result.sourceLanguage ? getLanguageDisplayName(result.sourceLanguage) : '';
+    const srcDir = getTextDirection(result.sourceLanguage);
+    const tgtDir = result.direction || getTextDirection(result.targetLanguage);
+    const tgtFont = result.fontStack || getFontStackForLanguage(result.targetLanguage);
+
+    if (this.els.sbWordTitle) {
+      this.els.sbWordTitle.dir = srcDir;
+      this.els.sbWordTitle.style.fontFamily = getFontStackForLanguage(result.sourceLanguage);
+    }
+    if (this.els.sbBanglaLabel) {
+      this.els.sbBanglaLabel.textContent = `${result.modeUsed === 'book-ai' ? '📖' : '⚡'} ${srcLabel ? `${srcLabel} → ` : ''}${tgtLabel}`;
+    }
+    if (this.els.sbBanglaMeaning) {
+      this.els.sbBanglaMeaning.textContent = result.bangla;
+      this.els.sbBanglaMeaning.dir = tgtDir;
+      this.els.sbBanglaMeaning.style.fontFamily = tgtFont;
+    }
+
+    this.updateQcBadges(result.qcStatus || null);
+
+    if (result.coreMeanings && result.coreMeanings !== result.bangla) {
+      this.els.sbCoreMeanings.textContent = result.coreMeanings;
+      this.els.sbCoreMeaningsWrapper.classList.remove('hidden');
+    } else {
+      this.els.sbCoreMeaningsWrapper.classList.add('hidden');
+    }
+
+    if (result.nuance) {
+      this.els.sbNuanceText.textContent = result.nuance;
+      this.els.sbNuanceWrapper.classList.remove('hidden');
+    } else {
+      this.els.sbNuanceWrapper.classList.add('hidden');
+    }
+
+    if (result.contextSentence && result.isWord) {
+      this.els.sbBookContextText.textContent = `"${result.contextSentence}"`;
+      this.els.sbBookContextWrapper.classList.remove('hidden');
+    } else {
+      this.els.sbBookContextWrapper.classList.add('hidden');
+    }
+
+    if (result.def) {
+      this.els.sbDefinition.textContent = result.def;
+      this.els.sbEnglishDetails.classList.remove('hidden');
+    } else {
+      this.els.sbEnglishDetails.classList.add('hidden');
+    }
+
+    if (result.example) {
+      this.els.sbExample.textContent = `"${result.example}"`;
+      this.els.sbExampleWrapper.classList.remove('hidden');
+    } else {
+      this.els.sbExampleWrapper.classList.add('hidden');
+    }
+
+    this.renderRecentHistory();
+
+    if (showTooltip || !this.els.floatingTooltip?.classList.contains('hidden')) {
+      this.renderTooltip(result);
+    }
+
+    if (stateManager.getState().bnAutoPlay && result.bangla && !result.sameLanguageSkipped) {
+      if (result.targetLanguage === LANGUAGE_CODES.EN) audioPlayer.speakEnglish(result.bangla);
+      else audioPlayer.speakBangla(result.bangla, { id: showTooltip ? 'tooltip-lookup' : 'sidebar-lookup' });
+    }
+  }
+
+  renderTooltip(result) {
+    this.els.ttLoadingBox?.classList.add('hidden');
+    this.els.ttErrorCard?.classList.add('hidden');
+    this.els.ttResultBox?.classList.remove('hidden');
+    this.els.floatingTooltip?.classList.remove('hidden');
+
+    const srcDir = getTextDirection(result.sourceLanguage);
+    const tgtDir = result.direction || getTextDirection(result.targetLanguage);
+    const tgtFont = result.fontStack || getFontStackForLanguage(result.targetLanguage);
+
+    this.els.ttEnglishText.textContent = result.english;
+    this.els.ttEnglishText.dir = srcDir;
+    this.els.ttPos.textContent = result.pos ? `(${result.pos})` : '';
+    this.els.ttModeBadge.textContent = result.source;
+    this.els.ttBanglaText.textContent = result.bangla;
+    this.els.ttBanglaText.dir = tgtDir;
+    this.els.ttBanglaText.style.fontFamily = tgtFont;
+    this.updateQcBadges(result.qcStatus || null);
+
+    const hasCore = Boolean(result.coreMeanings && result.coreMeanings !== result.bangla);
+    const hasNuance = Boolean(result.nuance);
+    if (hasCore || hasNuance) {
+      this.els.ttCoreMeanings.textContent = hasCore ? `Core: ${result.coreMeanings}` : '';
+      this.els.ttCoreMeanings.classList.toggle('hidden', !hasCore);
+      this.els.ttNuanceNote.textContent = hasNuance ? `💡 ${result.nuance}` : '';
+      this.els.ttNuanceNote.classList.toggle('hidden', !hasNuance);
+      this.els.ttExtraMeta.classList.remove('hidden');
+    } else {
+      this.els.ttExtraMeta.classList.add('hidden');
+    }
+
+    this.els.ttEnglishDef.textContent = result.def || '';
+    this.els.ttEnglishDef.classList.toggle('hidden', !result.def);
+    if (this.els.ttToggleLiteralLabel) {
+      this.els.ttToggleLiteralLabel.textContent = result.modeUsed === 'book-ai' ? 'Switch to Instant' : 'Try Book-Grade AI';
+    }
+
+    const rect = stateManager.getState().lastSelectionRect;
+    if (rect) this.positionTooltip(rect);
+  }
+
+  positionTooltip(rect) {
+    const tooltip = this.els.floatingTooltip;
+    if (!tooltip || window.innerWidth < 640) return;
+    const padding = 12;
+    const ttWidth = Math.min(390, window.innerWidth - padding * 2);
+    const maxAllowedHeight = Math.max(220, Math.min(540, window.innerHeight - padding * 2));
+    tooltip.style.maxHeight = `${maxAllowedHeight}px`;
+
+    const ttHeight = Math.min(tooltip.offsetHeight || 260, maxAllowedHeight);
+    let left = rect.left + rect.width / 2 - ttWidth / 2;
+    left = Math.max(padding, Math.min(window.innerWidth - ttWidth - padding, left));
+
+    let top = rect.bottom + 10;
+    if (top + ttHeight > window.innerHeight - padding) {
+      const aboveTop = rect.top - ttHeight - 10;
+      if (aboveTop >= padding) {
+        top = aboveTop;
+      } else {
+        // Clamp cleanly inside viewport so header and close button remain reachable
+        top = Math.max(padding, window.innerHeight - ttHeight - padding);
+      }
+    }
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(top)}px`;
+  }
+
+  hideTooltip() {
+    if (stateManager.getState().audioState.activeId === 'tooltip-lookup') {
+      audioPlayer.stop();
+    }
+    this.els.floatingTooltip?.classList.add('hidden');
+  }
+
+  renderLookupError({ error, lookupText, showInTooltip }) {
+    const last = stateManager.getState().lastLookupRequest;
+    const onRetry = () => {
+      if (!last) return;
+      translationManager.lookup(last.rawText, {
+        contextSentence: last.contextSentence,
+        forceMode: 'book-ai',
+        simplify: last.simplify,
+        rect: showInTooltip ? stateManager.getState().lastSelectionRect : null,
+        skipCache: true
+      });
+    };
+    const onFallback = () => {
+      if (!last) return;
+      translationManager.lookup(last.rawText, {
+        contextSentence: last.contextSentence,
+        forceMode: 'basic',
+        rect: showInTooltip ? stateManager.getState().lastSelectionRect : null
+      });
+    };
+
+    this.errorCallbacks.sidebar = { onRetry, onFallback };
+    this.els.sidebarLookupLoading?.classList.add('hidden');
+    this.els.sidebarLookupEmpty?.classList.add('hidden');
+    this.els.sidebarLookupContent?.classList.add('hidden');
+    this.els.sidebarLookupError.innerHTML = this.renderErrorCardHtml(error, 'sidebar');
+    this.els.sidebarLookupError.classList.remove('hidden');
+
+    if (showInTooltip) {
+      this.errorCallbacks.tooltip = { onRetry, onFallback };
+      this.els.ttEnglishText.textContent = lookupText;
+      this.els.ttLoadingBox?.classList.add('hidden');
+      this.els.ttResultBox?.classList.add('hidden');
+      this.els.ttErrorCard.innerHTML = this.renderErrorCardHtml(error, 'tooltip');
+      this.els.ttErrorCard.classList.remove('hidden');
+      this.els.floatingTooltip?.classList.remove('hidden');
+      if (stateManager.getState().lastSelectionRect) this.positionTooltip(stateManager.getState().lastSelectionRect);
+    }
+  }
+
+  updateQcBadges(status) {
+    const apply = (el) => {
+      if (!el) return;
+      if (!status || status === 'disabled') {
+        el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden');
+      if (status === 'pending') {
+        el.className = 'px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-[10px] text-violet-300 animate-pulse';
+        el.textContent = '✨ QC reviewing...';
+      } else if (status === 'corrected') {
+        el.className = 'px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300';
+        el.textContent = '✓ QC Corrected';
+      } else if (status === 'human-review') {
+        el.className = 'px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-300';
+        el.textContent = '⚠ Review Suggested';
+      } else {
+        el.className = 'px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-[10px] text-sky-300';
+        el.textContent = '✓ QC Verified';
+      }
+    };
+    apply(this.els.sbQcBadge);
+    apply(this.els.ttQcBadge);
+  }
+
+  renderRecentHistory() {
+    const history = stateManager.getState().history;
+    if (!this.els.recentHistoryList) return;
+    if (history.length === 0) {
+      this.els.recentHistoryList.innerHTML = '<p class="text-xs text-zinc-600 italic py-3 text-center">Words you highlight in the PDF will appear here.</p>';
+      return;
+    }
+    this.els.recentHistoryList.innerHTML = history
+      .map((item, idx) => {
+        const pairLabel = `${item.sourceLanguage || '?'} → ${item.targetLanguage || 'bn'}`;
+        const srcDir = getTextDirection(item.sourceLanguage);
+        const tgtDir = item.direction || getTextDirection(item.targetLanguage);
+        return `
+        <button data-history-idx="${idx}" class="history-item-btn w-full text-start p-2.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-800/80 border border-zinc-800/70 flex items-center justify-between gap-2 transition">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1.5">
+              <div dir="${srcDir}" class="text-xs font-semibold text-zinc-200 truncate">${escapeHtml(item.english)}</div>
+              <span class="px-1.5 py-0.5 rounded bg-zinc-900 text-[9px] font-mono text-zinc-400 shrink-0">${escapeHtml(pairLabel)}</span>
+            </div>
+            <div dir="${tgtDir}" class="font-bn text-xs text-emerald-300/90 truncate mt-0.5">${escapeHtml(item.bangla)}</div>
+          </div>
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i>
+        </button>
+      `;
+      })
+      .join('');
+    this.callbacks.onRefreshIcons?.(this.els.recentHistoryList);
+  }
+
+  setActivePageAiButton(action) {
+    stateManager.getState().pageAiActiveAction = action;
+    this.els.summaryDepthBar?.classList.toggle('hidden', action !== 'summary');
+    document.querySelectorAll('.page-ai-action-btn').forEach((btn) => {
+      const isActive = btn.dataset.pageAction === action;
+      btn.className = isActive
+        ? 'page-ai-action-btn py-2 px-2 rounded-xl bg-emerald-600/20 text-emerald-300 border border-emerald-500/35 text-[11px] font-bn font-semibold transition flex flex-col items-center gap-1'
+        : 'page-ai-action-btn py-2 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-[11px] font-bn font-medium transition flex flex-col items-center gap-1';
+    });
+  }
+
+  setSummaryDepth(depth) {
+    stateManager.getState().summaryDepth = depth;
+    const isConcise = depth === 'concise';
+    if (this.els.summaryDepthConciseBtn) {
+      this.els.summaryDepthConciseBtn.className = isConcise
+        ? 'px-2 py-0.5 rounded-md text-[10px] font-bn font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 transition'
+        : 'px-2 py-0.5 rounded-md text-[10px] font-bn font-medium text-zinc-400 hover:text-zinc-200 transition';
+    }
+    if (this.els.summaryDepthDetailedBtn) {
+      this.els.summaryDepthDetailedBtn.className = !isConcise
+        ? 'px-2 py-0.5 rounded-md text-[10px] font-bn font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 transition'
+        : 'px-2 py-0.5 rounded-md text-[10px] font-bn font-medium text-zinc-400 hover:text-zinc-200 transition';
+    }
+  }
+
+  syncPageAiHeader() {
+    const state = stateManager.getState();
+    if (this.els.pageAiTargetPageInput) {
+      this.els.pageAiTargetPageInput.max = state.totalPages || 1;
+      this.els.pageAiTargetPageInput.value = state.currentPage;
+    }
+    if (this.els.pageAiCurrentLabel) {
+      this.els.pageAiCurrentLabel.textContent = state.totalPages > 0
+        ? `Page ${state.currentPage} of ${state.totalPages}`
+        : 'Page AI Studio';
+    }
+    const hasOutput = !this.els.pageAiOutputContainer?.classList.contains('hidden');
+    if (hasOutput && state.lastPageAiRenderedPage && state.lastPageAiRenderedPage !== state.currentPage) {
+      this.els.pageAiMismatchText.textContent = `You moved to Page ${state.currentPage}`;
+      this.els.pageAiMismatchBar?.classList.remove('hidden');
+    } else {
+      this.els.pageAiMismatchBar?.classList.add('hidden');
+    }
+  }
+
+  renderPageAiLoading({ action, pageNum, targetLanguage }) {
+    this.setActivePageAiButton(action);
+    this.els.pageAiPageMismatchBar?.classList.add('hidden');
+    this.els.pageAiEmptyState?.classList.add('hidden');
+    this.els.pageAiOutputContainer?.classList.add('hidden');
+    this.els.pageAiLoading?.classList.remove('hidden');
+    if (this.els.pageAiLoadingTitle) {
+      this.els.pageAiLoadingTitle.textContent = `Page ${pageNum} → ${getLanguageDisplayName(targetLanguage)} (${action})...`;
+    }
+    if (this.els.pageAiLoadingSub) {
+      this.els.pageAiLoadingSub.textContent = `Using ${aiProvider.getActiveModel()}`;
+    }
+  }
+
+  renderPageAiResult({ action, pageNum, sourceLanguage, targetLanguage, data }) {
+    const state = stateManager.getState();
+    this.els.pageAiLoading?.classList.add('hidden');
+    this.els.pageAiOutputContainer?.classList.remove('hidden');
+
+    const tgtDir = getTextDirection(targetLanguage);
+    const tgtFont = getFontStackForLanguage(targetLanguage);
+    const pairTag = sourceLanguage ? `${sourceLanguage} → ${targetLanguage}` : targetLanguage;
+
+    if (action === 'translate') {
+      const paragraphs = data?.paragraphs || [];
+      state.lastPageAiPlainText = [data?.title || '', ...paragraphs].filter(Boolean).join('\n\n');
+      this.els.pageAiOutputContainer.innerHTML = `
+        <div class="bg-gradient-to-b from-zinc-950 to-zinc-900/80 border border-emerald-500/25 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
+            <span class="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">📖 Page ${pageNum} (${escapeHtml(pairTag)})</span>
+            <button data-page-ui-action="toggle-page-audio" data-bn-audio-id="page-translate" data-idle-label="▶ Listen" data-stop-label="⏹ Stop" class="px-2.5 py-1 rounded-lg bg-emerald-600/25 text-emerald-200 border border-emerald-500/40 text-[11px] font-semibold">
+              <span class="bn-audio-label">▶ Listen</span>
+            </button>
+          </div>
+          ${data?.sameLanguageNotice ? '<p class="text-[11px] text-amber-300">Source matches target language; showing original text.</p>' : ''}
+          ${data?.title ? `<h4 dir="${tgtDir}" style="font-family: ${escapeHtml(tgtFont)}" class="text-base font-bold text-white">${escapeHtml(data.title)}</h4>` : ''}
+          <div dir="${tgtDir}" style="--bn-font-size: ${state.bnFontSize}px; font-family: ${escapeHtml(tgtFont)}" class="bn-book-prose logical-prose text-zinc-100">
+            ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
+          </div>
+        </div>
+      `;
+    } else if (action === 'vocab') {
+      const words = data?.words || [];
+      state.lastRenderedPageVocab = words;
+      state.lastPageAiPlainText = words.map((w) => `${w.word}: ${w.meaning || w.bangla}`).join('\n');
+      this.els.pageAiOutputContainer.innerHTML = `
+        <div class="space-y-2">
+          ${words
+            .map(
+              (w, idx) => `
+            <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold text-white">${escapeHtml(w.word)}</span>
+                <div class="flex items-center gap-1">
+                  <button data-page-ui-action="speak-en" data-speak-word="${escapeHtml(w.word)}" class="p-1 rounded bg-zinc-900 text-sky-400"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
+                  <button data-page-ui-action="save-vocab" data-save-idx="${idx}" data-page-num="${pageNum}" class="p-1 rounded bg-zinc-900 text-amber-400"><i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i></button>
+                </div>
+              </div>
+              <p dir="${tgtDir}" style="font-family: ${escapeHtml(tgtFont)}" class="text-sm text-emerald-300">${escapeHtml(w.meaning || w.bangla)}</p>
+              ${w.note ? `<p dir="${tgtDir}" class="text-[11px] text-zinc-400">${escapeHtml(w.note)}</p>` : ''}
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    } else {
+      const bullets = data?.bullets || [];
+      const summarySpeech = [data?.headline || '', data?.overview || '', ...bullets].filter(Boolean).join('. ');
+      state.lastRenderedSummaryMeta = { pageNum, englishGist: data?.englishGist || '', summarySpeech };
+      state.lastPageAiPlainText = summarySpeech;
+      this.els.pageAiOutputContainer.innerHTML = `
+        <div class="bg-zinc-950 border border-sky-500/25 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] uppercase tracking-wider text-sky-400 font-semibold">📝 Page ${pageNum} Summary (${escapeHtml(pairTag)})</span>
+            <button data-page-ui-action="speak-summary-bn" data-bn-audio-id="page-summary" data-idle-label="Listen" data-stop-label="Stop" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+              <span class="bn-audio-label">Listen</span>
+            </button>
+          </div>
+          ${data?.headline ? `<h4 dir="${tgtDir}" style="font-family: ${escapeHtml(tgtFont)}" class="text-base font-bold text-white">${escapeHtml(data.headline)}</h4>` : ''}
+          ${data?.overview ? `<p dir="${tgtDir}" style="--bn-font-size: ${state.bnFontSize}px; font-family: ${escapeHtml(tgtFont)}" class="bn-book-prose text-zinc-100">${escapeHtml(data.overview)}</p>` : ''}
+          <ul dir="${tgtDir}" style="font-family: ${escapeHtml(tgtFont)}" class="space-y-1.5 text-xs text-zinc-200 list-disc ps-4">${bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul>
+          <div class="pt-2 border-t border-zinc-800 flex justify-between">
+            <button data-page-ui-action="summary-prev" data-target-page="${Math.max(1, pageNum - 1)}" ${pageNum <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded bg-zinc-900 text-[11px] text-zinc-300 disabled:opacity-40">← Page ${Math.max(1, pageNum - 1)}</button>
+            <button data-page-ui-action="summary-next" data-target-page="${Math.min(state.totalPages, pageNum + 1)}" ${pageNum >= state.totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded bg-sky-600/20 text-[11px] text-sky-300 disabled:opacity-40">Page ${Math.min(state.totalPages, pageNum + 1)} →</button>
+          </div>
+        </div>
+      `;
+    }
+    this.callbacks.onRefreshIcons?.(this.els.pageAiOutputContainer);
+  }
+
+  renderPageAiError({ action, pageNum, error }) {
+    this.els.pageAiLoading?.classList.add('hidden');
+    this.els.pageAiOutputContainer?.classList.remove('hidden');
+
+    if (error.code === 'NO_TEXT_ON_PAGE') {
+      this.els.pageAiOutputContainer.innerHTML = `
+        <div class="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 text-center space-y-2.5">
+          <p class="text-xs text-amber-300 font-medium">${escapeHtml(error.userMessage)}</p>
+          <p class="text-[11px] text-zinc-400">${escapeHtml(error.fixHint)}</p>
+          <button data-page-ui-action="run-ocr" data-page-num="${pageNum}" class="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">🔍 Run OCR on Page ${pageNum}</button>
+        </div>
+      `;
+      return;
+    }
+
+    this.errorCallbacks.pageai = {
+      onRetry: () => translationManager.runPageAi(action, pageNum, { skipCache: true }),
+      onFallback: () => translationManager.runPageAi(action, pageNum, { forceInstant: true, skipCache: true })
+    };
+    this.els.pageAiOutputContainer.innerHTML = this.renderErrorCardHtml(error, 'pageai');
+  }
+
+  updateBnFontSize(delta) {
+    const state = stateManager.getState();
+    state.bnFontSize = Math.max(13, Math.min(24, state.bnFontSize + delta));
+    settingsManager.save(state);
+    this.els.pageAiOutputContainer?.querySelectorAll('.bn-book-prose').forEach((el) => {
+      el.style.setProperty('--bn-font-size', `${state.bnFontSize}px`);
+    });
+  }
+}
+
+export const translationUI = new TranslationUI();

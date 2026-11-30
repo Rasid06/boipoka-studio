@@ -1,0 +1,110 @@
+/**
+ * BoiPoka Studio v8 — Application Entry Point
+ * Initializes UI controls synchronously on DOMContentLoaded so buttons, language selectors,
+ * PDF upload, and Sample Book are interactive immediately without waiting on IndexedDB.
+ */
+
+import { apiClient } from './api/apiClient.js';
+import { applyDeviceProfileClasses } from './config/appConfig.js';
+import { lifecycleManager } from './core/lifecycleManager.js';
+import { stateManager } from './core/stateManager.js';
+import { ocrManager } from './ocr/ocrManager.js';
+import { initPdfWorker } from './pdf/pdfManager.js';
+import { pdfRenderer } from './pdf/pdfRenderer.js';
+import { database } from './storage/database.js';
+import { migrationManager } from './storage/migrationManager.js';
+import { settingsManager } from './storage/settingsManager.js';
+import { translationCache } from './translation/translationCache.js';
+import { appUI } from './ui/appUI.js';
+import { languageUI } from './ui/languageUI.js';
+import { qualityUI } from './ui/qualityUI.js';
+import { settingsUI } from './ui/settingsUI.js';
+import { audioPlayer } from './utils/audioPlayer.js';
+import { perfMonitor } from './utils/performance.js';
+
+async function hydrateAsyncData() {
+  const state = stateManager.getState();
+
+  try {
+    const migrationStatus = await migrationManager.run();
+    const prefs = await settingsManager.load();
+    Object.assign(state, prefs);
+
+    appUI.applyTheme(state.theme);
+    appUI.applyTranslationMode(state.translationMode);
+    languageUI.syncControlsFromState();
+    languageUI.renderLanguageStatus();
+    qualityUI.syncControls();
+
+    const savedWords = await database.getAllWordbookEntries();
+    if (Array.isArray(savedWords) && savedWords.length > 0) {
+      state.savedWords = savedWords;
+      appUI.resetFlashcardOrder();
+      appUI.renderSavedWords();
+      appUI.renderFlashcards();
+    }
+
+    if (
+      migrationStatus?.status === 'completed' &&
+      (migrationStatus.v7RecordsMigrated > 0 ||
+        migrationStatus.wordsMigrated > 0 ||
+        migrationStatus.legacyApiKeyScrubbed)
+    ) {
+      appUI.showToast(migrationStatus.message);
+    } else if (migrationStatus?.status === 'failed') {
+      appUI.showToast({ message: 'Migration warning: backup preserved safely.', type: 'error' });
+    }
+  } catch (err) {
+    console.warn('[BoiPoka] Async hydration warning:', err);
+  }
+
+  translationCache.hydrate().catch(() => {});
+  apiClient.checkHealth().catch(() => {});
+}
+
+function bootstrap() {
+  if (typeof window !== 'undefined') {
+    if (window.__BOIPOKA_BOOTED__) return;
+    window.__BOIPOKA_BOOTED__ = true;
+  }
+
+  const state = stateManager.getState();
+  applyDeviceProfileClasses(state.deviceProfile);
+  initPdfWorker();
+  lifecycleManager.attachUnloadListeners();
+
+  lifecycleManager.registerCleanup(() => {
+    audioPlayer.stop();
+    ocrManager.terminate();
+    pdfRenderer.cleanup();
+  });
+
+  // Load synchronous local preferences first so UI renders immediately with zero async delay
+  try {
+    const localPrefs = settingsManager.loadLocal();
+    Object.assign(state, localPrefs);
+  } catch {
+    // Keep defaults
+  }
+
+  appUI.init();
+
+  if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined' && 'onvoiceschanged' in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = () => {
+      settingsUI.populateBanglaVoiceSelect();
+    };
+  }
+
+  perfMonitor.markInitialLoad();
+
+  // Run migration, IndexedDB loading, cache hydration, and backend health check in background
+  hydrateAsyncData();
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', bootstrap);
+  } else {
+    bootstrap();
+  }
+}

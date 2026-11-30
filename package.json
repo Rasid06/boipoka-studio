@@ -1,0 +1,31 @@
+{
+  "name": "boipoka-studio",
+  "version": "8.0.0",
+  "description": "BoiPoka Studio v8 — 24-Language Smart Multilingual PDF Reader with BCP 47 Detection, Capability-Aware OCR, RTL Support, Book-Grade AI & TQC",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "server": "node backend/server.js",
+    "start": "node backend/server.js",
+    "test": "node --test tests/unit/*.test.js tests/integration/*.test.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:integration": "node --test tests/integration/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^7.1.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.8"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "author": "Mohammad Rasid <mohammadrasid2006@gmail.com>",
+  "license": "MIT"
+}

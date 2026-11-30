@@ -1,0 +1,93 @@
+:root {
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-bn: 'Hind Siliguri', sans-serif;
+  --font-bn-book: 'Noto Serif Bengali', 'Hind Siliguri', serif;
+  --font-serif: 'Crimson Pro', Georgia, serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+body {
+  font-family: var(--font-ui);
+  overflow: hidden;
+  height: 100vh;
+  height: 100dvh;
+  overscroll-behavior: none;
+}
+
+.font-bn {
+  font-family: var(--font-bn);
+}
+
+.font-bn-book {
+  font-family: var(--font-bn-book);
+}
+
+.font-reading {
+  font-family: var(--font-serif);
+}
+
+/* Multilingual RTL & Script-Aware Logical Presentation */
+[dir="rtl"] {
+  direction: rtl;
+  text-align: start;
+  unicode-bidi: plaintext;
+}
+
+.bidi-plaintext {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+.logical-prose {
+  padding-inline-start: 0.25rem;
+  padding-inline-end: 0.25rem;
+}
+
+/* Reading Paper Theme Filters */
+.theme-light .pdf-page-wrapper canvas {
+  filter: none;
+}
+.theme-sepia .pdf-page-wrapper canvas {
+  filter: sepia(0.28) brightness(0.96) contrast(0.98);
+}
+.theme-dark .pdf-page-wrapper canvas {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.92);
+}
+
+/* Printed-Book Bengali Prose Styling */
+.bn-book-prose {
+  font-family: var(--font-bn-book);
+  font-size: var(--bn-font-size, 16px);
+  line-height: 1.92;
+  letter-spacing: 0.01em;
+}
+.bn-book-prose p {
+  margin-bottom: 1.05em;
+}
+.bn-book-prose p:last-child {
+  margin-bottom: 0;
+}
+
+/* Subtle Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.52);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,45 @@
+/* Mobile-First Bottom Sheet for Floating Translation Tooltip */
+@media (max-width: 639px) {
+  #floatingTooltip {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 12px !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 58dvh;
+    overflow-y: auto;
+  }
+}
+
+/* Smart Device Adaptation: Lightweight Mode for Low-End Devices */
+.low-end-device .backdrop-blur-md,
+.low-end-device .backdrop-blur-sm {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.low-end-device .shadow-2xl,
+.low-end-device .shadow-xl {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+}
+.low-end-device .pdf-page-wrapper {
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+
+/* Accessibility: Respect Reduced Motion Preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .pdf-page-skeleton {
+    animation: none !important;
+    background: #e4e4e7 !important;
+  }
+}
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}

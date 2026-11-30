@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BoiPoka Studio v8 — Smart Multilingual PDF Reader</title>
+
+  <!-- Custom BoiPoka Studio SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/boipoka-logo.svg" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts (UI + Serif + Bengali + Arabic/Persian RTL fallback) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Serif+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Mozilla PDF.js v3.11.174 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf_viewer.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- jsPDF for Sample Literary Book -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Modular Stylesheets -->
+  <link rel="stylesheet" href="./css/main.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <link rel="stylesheet" href="./css/responsive.css" />
+</head>
+<body class="bg-zinc-950 text-zinc-100 h-screen h-[100dvh] w-screen flex flex-col">
+
+  <!-- Reusable BoiPoka Studio SVG Mascot Emblem -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="hidden" aria-hidden="true">
+    <defs>
+      <radialGradient id="bpAura" cx="50%" cy="42%" r="58%">
+        <stop offset="0%" stop-color="#10b981" stop-opacity="0.45" />
+        <stop offset="55%" stop-color="#064e3b" stop-opacity="0.88" />
+        <stop offset="100%" stop-color="#022c22" stop-opacity="1" />
+      </radialGradient>
+      <linearGradient id="bpBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#6ee7b7" />
+        <stop offset="50%" stop-color="#10b981" />
+        <stop offset="100%" stop-color="#fbbf24" />
+      </linearGradient>
+      <linearGradient id="bpLeftPage" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#34d399" />
+        <stop offset="100%" stop-color="#047857" />
+      </linearGradient>
+      <linearGradient id="bpRightPage" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#fef08a" />
+        <stop offset="55%" stop-color="#f59e0b" />
+        <stop offset="100%" stop-color="#b45309" />
+      </linearGradient>
+      <linearGradient id="bpLetter" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#a7f3d0" />
+        <stop offset="45%" stop-color="#10b981" />
+        <stop offset="100%" stop-color="#fbbf24" />
+      </linearGradient>
+      <linearGradient id="bpWorm" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#86efac" />
+        <stop offset="55%" stop-color="#22c55e" />
+        <stop offset="100%" stop-color="#15803d" />
+      </linearGradient>
+    </defs>
+    <symbol id="boipoka-logo" viewBox="0 0 128 128">
+      <rect x="4" y="4" width="120" height="120" rx="22" fill="url(#bpAura)" stroke="url(#bpBorder)" stroke-width="3.2" />
+      <path d="M18 46 C35 39 53 43 64 53 L64 102 C51 94 34 92 18 98 Z" fill="url(#bpLeftPage)" opacity="0.92" />
+      <path d="M110 46 C93 39 75 43 64 53 L64 102 C77 94 94 92 110 98 Z" fill="url(#bpRightPage)" opacity="0.94" />
+      <line x1="64" y1="51" x2="64" y2="102" stroke="#022c22" stroke-width="2.5" stroke-opacity="0.65" />
+      <path d="M35 49 H93 V57 H79 V99 H69 V79 L45 67 C40 64.5 41.5 58.5 48.5 57 H35 Z M69 70 V57 H56.5 L69 70 Z" fill="url(#bpLetter)" stroke="#022c22" stroke-width="2.4" stroke-linejoin="round" />
+      <path d="M46 43 C51 30 66 28 77 35 C85 40 87 51 81 59 C79 62 76 63 75 61" fill="none" stroke="url(#bpWorm)" stroke-width="11" stroke-linecap="round" />
+      <circle cx="46" cy="39" r="9.5" fill="url(#bpWorm)" stroke="#064e3b" stroke-width="1.5" />
+      <circle cx="42.5" cy="38.5" r="3.4" fill="#022c22" stroke="#ecfdf5" stroke-width="1.5" />
+      <circle cx="50.5" cy="38.5" r="3.4" fill="#022c22" stroke="#ecfdf5" stroke-width="1.5" />
+    </symbol>
+  </svg>
+
+  <!-- BAR 1: MAIN TOP APP BAR -->
+  <header class="h-12 sm:h-14 bg-zinc-900 border-b border-zinc-800 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-30 overflow-x-auto no-scrollbar select-none">
+    <div class="flex items-center gap-2.5 min-w-0 shrink-0">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg shadow-emerald-950/70 shrink-0">
+          <svg class="w-9 h-9 block" aria-label="BoiPoka Studio Logo"><use href="#boipoka-logo"></use></svg>
+        </div>
+        <div class="hidden sm:block min-w-0">
+          <h1 class="text-sm font-semibold tracking-tight text-zinc-100 leading-none whitespace-nowrap">
+            BoiPoka <span class="text-emerald-400 font-medium">Studio</span>
+            <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-mono">v8</span>
+          </h1>
+          <p class="text-[11px] text-zinc-400 mt-0.5 truncate max-w-[170px] lg:max-w-[220px]" id="docTitleLabel" title="No PDF loaded">No PDF loaded</p>
+        </div>
+      </div>
+
+      <div class="h-5 w-px bg-zinc-800 hidden sm:block shrink-0"></div>
+
+      <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium border border-zinc-700/80 transition whitespace-nowrap shrink-0">
+        <i data-lucide="folder-open" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+        <span>Open PDF</span>
+        <input type="file" id="pdfFileInput" accept="application/pdf" class="hidden" />
+      </label>
+
+      <button id="headerSampleBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 text-xs font-medium transition whitespace-nowrap shrink-0">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 shrink-0"></i>
+        <span class="hidden md:inline">Sample Book</span>
+        <span class="md:hidden">Sample</span>
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center bg-zinc-950 border border-zinc-800 rounded-lg p-0.5 shrink-0" title="Switch Translation Engine">
+        <button id="modeBookAiBtn" type="button" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition bg-emerald-600/25 text-emerald-300 border border-emerald-500/35 flex items-center gap-1 whitespace-nowrap">
+          <span>📖</span><span>Book-Grade AI</span>
+        </button>
+        <button id="modeBasicBtn" type="button" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap">
+          <span>⚡</span><span>Instant</span>
+        </button>
+      </div>
+
+      <div class="hidden sm:flex items-center bg-zinc-950 border border-zinc-800 rounded-lg p-0.5 shrink-0" title="Reading Paper Theme">
+        <button type="button" data-theme="light" class="theme-btn px-2 py-1 rounded-md text-[11px] font-medium transition bg-zinc-800 text-white" title="Light Paper"><i data-lucide="sun" class="w-3.5 h-3.5"></i></button>
+        <button type="button" data-theme="sepia" class="theme-btn px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition" title="Warm Sepia"><i data-lucide="book-open" class="w-3.5 h-3.5"></i></button>
+        <button type="button" data-theme="dark" class="theme-btn px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition" title="Dark Mode"><i data-lucide="moon" class="w-3.5 h-3.5"></i></button>
+      </div>
+
+      <button id="openSettingsBtn" type="button" title="Backend AI, Models & Audio Settings" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 text-xs font-medium transition whitespace-nowrap shrink-0">
+        <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+        <i data-lucide="settings-2" class="w-3.5 h-3.5 text-zinc-300 shrink-0"></i>
+        <span class="hidden lg:inline">AI &amp; Style</span>
+      </button>
+
+      <button id="toggleSidebarBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 text-xs font-medium transition whitespace-nowrap shrink-0">
+        <i data-lucide="languages" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+        <span class="hidden sm:inline">Studio</span>
+        <span id="savedCountBadge" class="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold leading-none">0</span>
+      </button>
+
+      <button id="openPerfBtn" type="button" title="Performance & Diagnostics" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 text-xs font-medium transition whitespace-nowrap shrink-0">
+        <i data-lucide="activity" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+        <span class="hidden lg:inline">Perf</span>
+      </button>
+
+      <button id="openAboutBtn" type="button" title="About BoiPoka Studio" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 text-xs font-medium transition whitespace-nowrap shrink-0">
+        <i data-lucide="info" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
+        <span class="hidden md:inline">About</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- LANGUAGE CONTROL BAR (Registry-Driven 24 Choices + Variants + Filter + OCR Capability) -->
+  <section aria-label="Language and OCR Controls" class="bg-zinc-900/80 border-b border-zinc-800 px-2.5 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 z-20 select-none">
+    <div class="flex flex-wrap items-center gap-2">
+      <input id="langSearchInput" type="search" aria-label="Filter languages" placeholder="Filter 24 languages..." class="w-32 sm:w-36 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <label for="sourceLangSelect" class="text-[11px] text-zinc-400 font-medium">Source:</label>
+        <select id="sourceLangSelect" class="bg-zinc-950 border border-zinc-700/80 rounded-lg px-2 py-1 text-[11px] text-zinc-100 max-w-[170px] focus:outline-none focus:border-emerald-500"></select>
+        <select id="sourceVariantSelect" aria-label="Source language variant" class="hidden bg-zinc-950 border border-sky-500/40 rounded-lg px-2 py-1 text-[11px] text-sky-200 focus:outline-none"></select>
+        <span id="langStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-400">Auto Detect Ready</span>
+        <button id="redetectLangBtn" type="button" title="Re-detect Document Language" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-medium transition">
+          Re-detect
+        </button>
+      </div>
+
+      <div class="h-4 w-px bg-zinc-800 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <label for="targetLangSelect" class="text-[11px] text-emerald-400 font-semibold">Translate To:</label>
+        <select id="targetLangSelect" class="bg-zinc-950 border border-emerald-500/40 rounded-lg px-2 py-1 text-[11px] text-emerald-200 font-medium max-w-[185px] focus:outline-none focus:border-emerald-400"></select>
+        <select id="targetVariantSelect" aria-label="Target language variant" class="hidden bg-zinc-950 border border-emerald-500/40 rounded-lg px-2 py-1 text-[11px] text-emerald-200 focus:outline-none"></select>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <label for="ocrLangSelect" class="text-[11px] text-violet-300 font-medium">OCR:</label>
+      <select id="ocrLangSelect" class="bg-zinc-950 border border-zinc-700/80 rounded-lg px-2 py-1 text-[11px] text-zinc-200 max-w-[185px] focus:outline-none focus:border-violet-500"></select>
+      <span id="ocrPageStatusBadge" class="text-[10px] text-zinc-500">Native/Idle</span>
+      <button id="ocrRetryBtn" type="button" title="Run / Retry OCR on Current Page" class="px-2 py-0.5 rounded-md bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[10px] font-semibold transition">
+        Retry OCR
+      </button>
+    </div>
+  </section>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex overflow-hidden relative">
+    <!-- LEFT READER COLUMN -->
+    <div class="flex-1 flex flex-col min-w-0 overflow-hidden bg-zinc-950">
+
+      <!-- PDF SUB-TOOLBAR -->
+      <div id="pdfSubToolbar" class="hidden min-h-[44px] py-1.5 md:py-0 md:h-11 bg-zinc-900/90 border-b border-zinc-800/90 px-2.5 sm:px-4 flex-wrap md:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 shrink-0 z-20 select-none">
+        <div class="flex items-center justify-between md:justify-start gap-1 w-full md:w-auto shrink-0">
+          <div class="flex items-center gap-0.5 sm:gap-1">
+            <button id="prevPageBtn" type="button" title="Previous Page" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 disabled:opacity-35 transition"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+            <div class="flex items-center gap-1 px-0.5 text-xs font-medium text-zinc-300 whitespace-nowrap">
+              <span class="hidden sm:inline text-zinc-400">Page</span>
+              <input id="pageNumberInput" type="number" min="1" value="1" aria-label="Page number" class="w-11 sm:w-12 text-center bg-zinc-950 border border-zinc-700 rounded-md py-0.5 text-zinc-100 font-mono text-xs focus:outline-none focus:border-emerald-500" />
+              <span class="text-zinc-500">/</span>
+              <span id="totalPagesLabel" class="font-mono text-zinc-300">1</span>
+            </div>
+            <button id="nextPageBtn" type="button" title="Next Page" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 disabled:opacity-35 transition"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+          </div>
+
+          <div class="h-4 w-px bg-zinc-800 mx-1 hidden md:block"></div>
+
+          <div class="flex items-center gap-0.5 sm:gap-1 bg-zinc-950/70 md:bg-transparent border border-zinc-800/80 md:border-0 rounded-lg px-1 py-0.5 md:p-0">
+            <button id="zoomOutBtn" type="button" title="Zoom Out" class="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-300 transition"><i data-lucide="zoom-out" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></button>
+            <span id="zoomLevelLabel" class="text-[11px] sm:text-xs font-mono text-zinc-300 min-w-[38px] sm:w-11 text-center whitespace-nowrap">125%</span>
+            <button id="zoomInBtn" type="button" title="Zoom In" class="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-300 transition"><i data-lucide="zoom-in" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></button>
+            <button id="fitWidthBtn" type="button" title="Fit Page to Screen Width" class="px-2 py-1 rounded-md bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/60 text-[11px] font-medium text-zinc-200 transition">Fit</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between md:justify-end gap-1.5 sm:gap-2 w-full md:w-auto shrink-0">
+          <div class="flex items-center gap-1.5">
+            <button id="tapWordModeBtn" type="button" title="Tap any word to translate" class="inline-flex items-center gap-1 px-2.5 py-1.5 md:py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap">
+              <span>👆</span><span>Tap Word</span>
+            </button>
+            <button id="subOcrPageBtn" type="button" title="Run Web Worker OCR on scanned pages" class="inline-flex items-center gap-1 px-2 py-1.5 md:py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap">
+              <i data-lucide="scan-text" class="w-3.5 h-3.5 shrink-0"></i><span>OCR</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <button id="subTranslatePageBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 md:py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap">
+              <i data-lucide="book-open-text" class="w-3.5 h-3.5 shrink-0"></i><span class="font-bn">পৃষ্ঠা অনুবাদ</span>
+            </button>
+            <button id="subSummarizePageBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 md:py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap">
+              <i data-lucide="file-text" class="w-3.5 h-3.5 shrink-0"></i><span class="font-bn">সারাংশ</span><span class="hidden sm:inline text-[11px] opacity-90">Summary</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- READING PROGRESS BAR -->
+      <div id="readingProgressTrack" class="hidden h-[2.5px] w-full bg-zinc-900 shrink-0 overflow-hidden">
+        <div id="readingProgressBar" class="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 transition-transform duration-200 origin-left" style="transform: scaleX(0)"></div>
+      </div>
+
+      <!-- OCR PROGRESS STRIP -->
+      <div id="ocrStatusStrip" class="hidden bg-violet-950/80 border-b border-violet-500/30 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] shrink-0 z-20 select-none">
+        <div class="flex items-center gap-2 min-w-0">
+          <div id="ocrSpinner" class="w-3.5 h-3.5 border-2 border-violet-400 border-t-transparent rounded-full animate-spin shrink-0"></div>
+          <span id="ocrStatusText" class="text-violet-200 font-medium truncate">OCR Worker initializing...</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="ocrPauseResumeBtn" type="button" class="px-2 py-0.5 rounded-md bg-violet-500/20 hover:bg-violet-500/35 text-violet-200 border border-violet-400/35 font-semibold transition">Pause</button>
+          <button id="ocrCancelBtn" type="button" class="px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/35 font-semibold transition">Cancel</button>
+        </div>
+      </div>
+
+      <!-- PDF VIEWPORT -->
+      <main id="readerViewport" class="flex-1 overflow-auto bg-zinc-950 relative block p-2 sm:p-6 md:p-8 theme-light select-text transition-colors duration-200" style="touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch;">
+        <div id="dragOverlay" class="hidden fixed inset-0 bg-emerald-950/85 backdrop-blur-sm z-50 border-2 border-dashed border-emerald-400 m-4 rounded-2xl flex flex-col items-center justify-center pointer-events-none">
+          <div class="w-16 h-16 rounded-2xl bg-emerald-500/20 flex items-center justify-center mb-4">
+            <i data-lucide="file-up" class="w-8 h-8 text-emerald-300"></i>
+          </div>
+          <p class="text-xl font-semibold text-white">Drop your PDF here to start reading</p>
+          <p class="text-sm text-emerald-200/80 mt-1">Auto-Detect Language, Hybrid EN/BN OCR, TQC &amp; Book-Grade AI Ready</p>
+        </div>
+
+        <div id="emptyStateContainer" class="mx-auto my-4 sm:my-10 max-w-xl w-full bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 sm:p-10 text-center shadow-2xl select-none">
+          <div class="w-[84px] h-[84px] mx-auto mb-3.5 relative flex items-center justify-center">
+            <svg class="w-[84px] h-[84px] relative drop-shadow-[0_10px_22px_rgba(16,185,129,0.35)]" aria-label="BoiPoka Studio Emblem"><use href="#boipoka-logo"></use></svg>
+          </div>
+          <p class="font-bn text-xs font-semibold tracking-wide text-emerald-400/95 mb-1">বইপোকা স্টুডিও v8</p>
+          <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">Multilingual Smart PDF Reader &amp; Translator</h2>
+          <p class="text-sm text-zinc-400 mt-2.5 leading-relaxed">
+            Upload any PDF across <span class="text-zinc-200 font-medium">24 supported languages</span> (English, Bangla, Arabic, French, Persian, Japanese, Chinese, Hindi, and more). BoiPoka v8 auto-detects source languages, translates to <span class="text-emerald-300 font-medium">Bangla (default)</span> or any chosen target, runs capability-checked OCR, and reviews quality asynchronously.
+          </p>
+
+          <div class="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <label class="w-full sm:w-auto cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-lg shadow-emerald-950/50 transition">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Upload Local PDF</span>
+              <input type="file" id="emptyFileInput" accept="application/pdf" class="hidden" />
+            </label>
+            <button id="loadSampleBtn" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 text-sm font-semibold transition">
+              <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+              <span>Load Sample Literary Book</span>
+            </button>
+          </div>
+
+          <div class="mt-5">
+            <button id="emptyOpenSettingsBtn" type="button" class="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 font-medium transition">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              <span>Check Backend AI Proxy &amp; Preferences</span>
+            </button>
+          </div>
+
+          <div class="mt-7 pt-6 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+            <div class="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
+              <div class="text-emerald-400 text-xs font-semibold flex items-center gap-1.5"><i data-lucide="languages" class="w-3.5 h-3.5"></i> 24-Language Auto-Detect</div>
+              <p class="text-[11px] text-zinc-400 mt-1">Auto-detects script &amp; language across 24 choices, including mixed documents and RTL.</p>
+            </div>
+            <div class="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
+              <div class="text-sky-400 text-xs font-semibold flex items-center gap-1.5"><i data-lucide="scan-text" class="w-3.5 h-3.5"></i> Capability-Aware OCR &amp; Page AI</div>
+              <p class="text-[11px] text-zinc-400 mt-1">Lazy Tesseract traineddata per language, full-page translation &amp; summaries.</p>
+            </div>
+            <div class="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
+              <div class="text-amber-400 text-xs font-semibold flex items-center gap-1.5"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i> TQC &amp; Glossary</div>
+              <p class="text-[11px] text-zinc-400 mt-1">Weighted quality scoring, human approval locks &amp; document glossaries.</p>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-zinc-800/60 flex items-center justify-center gap-2 text-[11px] text-zinc-500">
+            <span>Created by <strong class="text-zinc-300 font-medium">Mohammad Rasid</strong></span>
+            <span>•</span>
+            <button id="emptyOpenAboutBtn" type="button" class="text-sky-400 hover:text-sky-300 font-medium transition">About &amp; Contact</button>
+          </div>
+        </div>
+
+        <div id="pdfPagesContainer" class="hidden w-max min-w-full pb-28 mx-auto origin-top-left"></div>
+      </main>
+    </div>
+
+    <!-- RIGHT SIDEBAR (5 TABS: Lookup, Page AI, Quality/Glossary, Saved, Practice) -->
+    <aside id="vocabSidebar" class="hidden sm:flex w-full sm:w-[395px] lg:w-[440px] bg-zinc-900 border-l border-zinc-800 flex-col shrink-0 z-30 sm:z-20 fixed sm:static inset-x-0 bottom-0 top-12 sm:inset-auto select-none">
+      <div class="p-2 border-b border-zinc-800 flex items-center justify-between gap-2 bg-zinc-900/95">
+        <div class="grid grid-cols-5 gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 w-full">
+          <button type="button" data-tab="lookup" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-zinc-800 text-white transition flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="search" class="w-3 h-3 text-emerald-400 shrink-0"></i><span>Lookup</span>
+          </button>
+          <button type="button" data-tab="pageai" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="book-open-text" class="w-3 h-3 text-violet-400 shrink-0"></i><span>Page AI</span>
+          </button>
+          <button type="button" data-tab="quality" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="check-circle" class="w-3 h-3 text-emerald-300 shrink-0"></i><span>QC</span>
+          </button>
+          <button type="button" data-tab="saved" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="bookmark" class="w-3 h-3 text-amber-400 shrink-0"></i><span>Saved (<span id="tabSavedCount">0</span>)</span>
+          </button>
+          <button type="button" data-tab="flashcards" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="layers" class="w-3 h-3 text-sky-400 shrink-0"></i><span>Cards</span>
+          </button>
+        </div>
+
+        <button id="closeSidebarMobileBtn" type="button" class="sm:hidden p-2 rounded-lg bg-zinc-800 text-zinc-300 shrink-0" title="Close Sidebar">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- TAB 1: LOOKUP -->
+      <div id="tabPanelLookup" class="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+        <form id="manualSearchForm" class="relative">
+          <input id="manualSearchInput" type="text" placeholder="Type any English or Bangla word/sentence..." class="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none transition" />
+          <button type="submit" class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 transition" title="Translate">
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </form>
+
+        <div id="sidebarLookupCard" class="bg-zinc-950 border border-zinc-800/90 rounded-2xl p-4 shadow-inner">
+          <div class="flex items-center justify-between text-[11px] text-zinc-500 mb-2">
+            <span class="uppercase tracking-wider font-semibold">Active Selection</span>
+            <span id="lookupSourceBadge" class="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400">Ready</span>
+          </div>
+
+          <div id="sidebarLookupEmpty" class="py-8 text-center">
+            <p class="text-xs text-zinc-400 font-medium">Highlight or tap any word in the PDF</p>
+            <p class="text-[11px] text-zinc-500 mt-1">Supports English → Bangla &amp; Bangla → English</p>
+          </div>
+
+          <div id="sidebarLookupLoading" class="hidden py-8 flex flex-col items-center justify-center gap-2.5 text-center">
+            <div class="w-5 h-5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
+            <p id="sidebarLookupLoadingText" class="font-bn text-xs text-emerald-300">Translating...</p>
+          </div>
+
+          <div id="sidebarLookupError" class="hidden space-y-3"></div>
+
+          <div id="sidebarLookupContent" class="hidden">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 id="sbWordTitle" class="text-base font-bold text-white break-words leading-snug"></h3>
+                <div class="flex items-center gap-2 mt-1 flex-wrap">
+                  <span id="sbPhonetic" class="text-xs text-zinc-400 font-mono"></span>
+                  <span id="sbPos" class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-medium"></span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button id="sbSpeakBtn" type="button" title="Listen Source Pronunciation" class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-sky-400 transition"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
+                <button id="sbCopyBtn" type="button" title="Copy Translation" class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                <button id="sbSaveBtn" type="button" title="Save to Wordbook" class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 transition"><i data-lucide="bookmark-plus" class="w-4 h-4"></i></button>
+              </div>
+            </div>
+
+            <div class="mt-3.5 p-3.5 rounded-xl bg-gradient-to-br from-emerald-950/60 to-zinc-900 border border-emerald-500/25">
+              <div class="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span id="sbBanglaLabel" class="text-[10px] uppercase tracking-wider text-emerald-400/90 font-semibold">Translation</span>
+                  <span id="sbQcBadge" class="hidden"></span>
+                </div>
+                <button id="sbSpeakBnBtn" type="button" data-bn-audio-id="sidebar-lookup" data-idle-label="Listen" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold transition shrink-0">
+                  <i data-lucide="volume-2" class="w-3 h-3 shrink-0"></i><span class="bn-audio-label">Listen</span>
+                </button>
+              </div>
+              <p id="sbBanglaMeaning" class="font-bn-book text-lg font-medium text-emerald-100 leading-relaxed select-text"></p>
+              <div id="sbCoreMeaningsWrapper" class="hidden mt-2 pt-2 border-t border-emerald-500/15">
+                <span class="text-[10px] text-zinc-400 font-medium">Core meanings: </span>
+                <span id="sbCoreMeanings" class="font-bn text-xs text-zinc-200 select-text"></span>
+              </div>
+            </div>
+
+            <div id="sbNuanceWrapper" class="hidden mt-2.5 p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20">
+              <div class="text-[10px] uppercase tracking-wider text-amber-400/90 font-semibold">Context Nuance</div>
+              <p id="sbNuanceText" class="font-bn text-xs text-zinc-200 mt-1 leading-relaxed select-text"></p>
+            </div>
+
+            <div id="sbBookContextWrapper" class="hidden mt-2.5 p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
+              <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Context Sentence</div>
+              <p id="sbBookContextText" class="font-reading text-xs italic text-zinc-300 mt-1 leading-relaxed select-text"></p>
+            </div>
+
+            <div id="sbEnglishDetails" class="mt-3 space-y-2.5">
+              <div>
+                <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Definition</div>
+                <p id="sbDefinition" class="text-xs text-zinc-300 mt-0.5 leading-relaxed select-text"></p>
+              </div>
+              <div id="sbExampleWrapper" class="hidden">
+                <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Example</div>
+                <p id="sbExample" class="text-xs italic text-zinc-400 mt-0.5 leading-relaxed select-text"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex-1 flex flex-col min-h-0">
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Recent Lookups</h4>
+            <button id="clearHistoryBtn" type="button" class="text-[11px] text-zinc-500 hover:text-zinc-300 transition">Clear</button>
+          </div>
+          <div id="recentHistoryList" class="space-y-1.5 overflow-y-auto pr-1">
+            <p class="text-xs text-zinc-600 italic py-3 text-center">Words you highlight in the PDF will appear here.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: PAGE AI STUDIO -->
+      <div id="tabPanelPageAi" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-zinc-200 min-w-0">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+              <span id="pageAiCurrentLabel" class="truncate">Page AI Studio</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <label class="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400">
+                <span>P.</span>
+                <input id="pageAiTargetPageInput" type="number" min="1" value="1" class="w-9 bg-transparent text-center text-zinc-100 font-mono focus:outline-none" />
+              </label>
+              <button id="bnFontDecBtn" type="button" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300">A-</button>
+              <button id="bnFontIncBtn" type="button" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300">A+</button>
+              <button id="copyPageAiBtn" type="button" class="p-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300"><i data-lucide="copy" class="w-3 h-3"></i></button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-page-action="translate" class="page-ai-action-btn py-2 px-2 rounded-xl bg-emerald-600/20 text-emerald-300 border border-emerald-500/35 text-[11px] font-bn font-semibold flex flex-col items-center gap-1">
+              <i data-lucide="book-open-text" class="w-3.5 h-3.5"></i><span>পুরো পৃষ্ঠা</span>
+            </button>
+            <button type="button" data-page-action="vocab" class="page-ai-action-btn py-2 px-2 rounded-xl bg-zinc-900 text-zinc-300 border border-zinc-800 text-[11px] font-bn font-medium flex flex-col items-center gap-1">
+              <i data-lucide="list-checks" class="w-3.5 h-3.5 text-amber-400"></i><span>কঠিন শব্দ</span>
+            </button>
+            <button type="button" data-page-action="summary" class="page-ai-action-btn py-2 px-2 rounded-xl bg-zinc-900 text-zinc-300 border border-zinc-800 text-[11px] font-bn font-medium flex flex-col items-center gap-1">
+              <i data-lucide="scroll-text" class="w-3.5 h-3.5 text-sky-400"></i><span>একক সারাংশ</span>
+            </button>
+          </div>
+
+          <div id="summaryDepthBar" class="hidden pt-2 flex items-center justify-between gap-2 border-t border-zinc-800/80">
+            <span class="text-[10px] text-zinc-400 font-medium">Summary Depth:</span>
+            <div class="flex items-center gap-1 bg-zinc-900 p-0.5 rounded-lg border border-zinc-800">
+              <button id="summaryDepthConciseBtn" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-bn font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30">সংক্ষিপ্ত (Quick)</button>
+              <button id="summaryDepthDetailedBtn" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-bn font-medium text-zinc-400">বিস্তারিত (Detailed)</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="pageAiPageMismatchBar" class="hidden px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-between gap-2">
+          <span id="pageAiMismatchText" class="text-[11px] text-sky-200">You moved to a new page</span>
+          <button id="pageAiMismatchRefreshBtn" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-[11px] font-semibold">Update Page</button>
+        </div>
+
+        <div id="pageAiEmptyState" class="my-auto text-center py-8 px-4 bg-zinc-950/60 border border-zinc-800/70 rounded-2xl">
+          <h4 class="text-sm font-semibold text-white font-bn">পৃষ্ঠাভিত্তিক অনুবাদ ও সারাংশ</h4>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Translate the full page, extract key vocabulary, or summarize in your chosen target language.</p>
+          <div class="mt-4 flex flex-col sm:flex-row items-center justify-center gap-2">
+            <button id="pageAiStartSummaryBtn" type="button" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Page Summary</button>
+            <button id="pageAiStartTranslateBtn" type="button" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Translate Full Page</button>
+          </div>
+        </div>
+
+        <div id="pageAiLoading" class="hidden my-auto py-10 px-4 bg-zinc-950 border border-zinc-800 rounded-2xl flex flex-col items-center justify-center text-center gap-3">
+          <div class="w-7 h-7 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
+          <div>
+            <p id="pageAiLoadingTitle" class="text-sm font-semibold text-emerald-200">Translating page...</p>
+            <p id="pageAiLoadingSub" class="text-[11px] text-zinc-400 mt-1"></p>
+          </div>
+        </div>
+
+        <div id="pageAiOutputContainer" class="hidden flex-1 overflow-y-auto pr-0.5 space-y-3 select-text"></div>
+      </div>
+
+      <!-- TAB 3: TRANSLATION QUALITY CONTROL (TQC) & DOCUMENT GLOSSARY -->
+      <div id="tabPanelQuality" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+        <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-emerald-300">Translation Quality Control (TQC)</span>
+            <label class="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+              <input id="qcAutoReviewToggle" type="checkbox" class="w-3.5 h-3.5 rounded bg-zinc-900 border-zinc-700" checked />
+              <span>Auto Review</span>
+            </label>
+          </div>
+          <div>
+            <label for="qcProfileSelect" class="block text-[10px] text-zinc-400 mb-1">Translation Profile</label>
+            <select id="qcProfileSelect" class="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="literary">📖 Literary (Natural &amp; Expressive)</option>
+              <option value="high_accuracy">🎓 High Accuracy (Academic / Technical)</option>
+              <option value="standard">⚖️ Standard (Balanced Readability)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="qcPanelContainer"></div>
+
+        <!-- Document Glossary Manager -->
+        <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-amber-300">Document Glossary &amp; Consistency</span>
+            <div class="flex items-center gap-1.5">
+              <button id="glossaryExportBtn" type="button" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">Export</button>
+              <label class="cursor-pointer px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">
+                Import<input id="glossaryImportInput" type="file" accept="application/json" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <form id="glossaryAddForm" class="space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <input id="glossarySourceInput" type="text" placeholder="Source term..." required class="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100" />
+              <input id="glossaryTargetInput" type="text" placeholder="Preferred translation..." required class="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 font-bn" />
+            </div>
+            <div class="flex gap-2">
+              <input id="glossaryNoteInput" type="text" placeholder="Optional context or note..." class="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100" />
+              <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Add</button>
+            </div>
+          </form>
+
+          <div id="glossaryListContainer" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: SAVED WORDBOOK -->
+      <div id="tabPanelSaved" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2 bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+          <span class="text-xs text-zinc-400 font-medium pl-1"><span id="savedWordsHeaderCount" class="text-white font-semibold">0</span> saved words</span>
+          <div class="flex items-center gap-1.5">
+            <button id="copyAllWordsBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium flex items-center gap-1"><i data-lucide="copy" class="w-3 h-3"></i><span>Copy</span></button>
+            <button id="exportCsvBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-[11px] font-medium flex items-center gap-1"><i data-lucide="download" class="w-3 h-3"></i><span>Export CSV</span></button>
+          </div>
+        </div>
+        <div class="relative">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="savedSearchInput" type="text" placeholder="Filter saved words..." class="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl pl-8 pr-3 py-2 text-xs text-zinc-100" />
+        </div>
+        <div id="savedWordsList" class="space-y-2 flex-1 overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- TAB 5: FLASHCARDS -->
+      <div id="tabPanelFlashcards" class="hidden flex-1 overflow-y-auto p-4 flex flex-col">
+        <div id="flashcardArena" class="flex-1 flex flex-col justify-between gap-4">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-xl">
+              <div class="flex items-center gap-2 min-w-0">
+                <span id="fcDeckBadge" class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/25 text-[10px] font-semibold">Starter Literary Deck</span>
+                <span class="font-mono text-[11px] text-zinc-400"><span id="fcIndexLabel">1</span> / <span id="fcTotalLabel">6</span></span>
+              </div>
+              <button id="fcShuffleBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium"><i data-lucide="shuffle" class="w-3 h-3 text-emerald-400"></i><span>Shuffle</span></button>
+            </div>
+            <div class="w-full h-1.5 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800/80">
+              <div id="fcProgressBar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300" style="width: 16%"></div>
+            </div>
+          </div>
+
+          <div id="flashcardBox" class="perspective-1000 w-full h-64 cursor-pointer select-none">
+            <div id="flashcardInner" class="preserve-3d relative w-full h-full">
+              <div class="backface-hidden absolute inset-0 rounded-2xl bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-700/80 p-5 flex flex-col items-center justify-center text-center shadow-xl">
+                <span id="fcPosBadge" class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold uppercase mb-3"></span>
+                <h3 id="fcFrontWord" class="text-2xl font-bold text-white break-words"></h3>
+                <p class="text-[11px] text-zinc-500 mt-2">Tap card to reveal translation</p>
+                <button id="fcSpeakBtn" type="button" class="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 text-sky-400 text-xs font-medium"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i><span>Listen</span></button>
+              </div>
+              <div class="backface-hidden rotate-y-180 absolute inset-0 rounded-2xl bg-gradient-to-br from-emerald-950/90 to-zinc-950 border border-emerald-500/35 p-5 flex flex-col items-center justify-center text-center shadow-xl">
+                <span class="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold mb-2">Translation</span>
+                <p id="fcBackBangla" class="font-bn-book text-2xl font-semibold text-emerald-100 leading-snug"></p>
+                <p id="fcBackDef" class="font-reading text-xs italic text-zinc-300 mt-3 line-clamp-3"></p>
+                <div class="mt-3 flex items-center justify-center gap-2">
+                  <button id="fcSpeakBnBtn" type="button" data-bn-audio-id="flashcard-back" data-idle-label="Listen" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold"><i data-lucide="volume-2" class="w-3 h-3"></i><span class="bn-audio-label">Listen</span></button>
+                  <button id="fcSaveStarterBtn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-medium"><i data-lucide="bookmark-plus" class="w-3 h-3"></i><span>Save</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="fcPrevBtn" type="button" class="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i><span>Previous</span></button>
+            <button id="fcNextBtn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5"><span>Next Card</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- FLOATING TOOLTIP -->
+  <div id="floatingTooltip" class="hidden fixed z-40 w-[390px] max-w-[calc(100vw-24px)] max-h-[76vh] flex-col bg-zinc-900/95 backdrop-blur-md border border-zinc-700/90 rounded-2xl p-3.5 shadow-2xl animate-pop-in select-text">
+    <div class="flex items-start justify-between gap-2 shrink-0 pb-2 border-b border-zinc-800/80">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span id="ttModeBadge" class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold"></span>
+          <span id="ttPos" class="text-[10px] text-zinc-400 italic"></span>
+        </div>
+        <h4 id="ttEnglishText" class="text-sm font-bold text-white mt-1.5 break-words line-clamp-2"></h4>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="ttSpeakBtn" type="button" title="Listen English" class="p-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
+        <button id="ttCopyBtn" type="button" title="Copy Translation" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+        <button id="ttSaveBtn" type="button" title="Save to Wordbook" class="p-1.5 rounded-lg hover:bg-zinc-800 text-amber-400"><i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i></button>
+        <button id="ttCloseBtn" type="button" title="Close" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+      </div>
+    </div>
+
+    <div id="ttLoadingBox" class="hidden mt-2.5 p-3 rounded-xl bg-zinc-950/90 border border-emerald-500/25 shrink-0">
+      <div class="flex items-center gap-2 text-xs text-zinc-300">
+        <div class="w-3.5 h-3.5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin shrink-0"></div>
+        <span id="ttLoadingLabel">Translating...</span>
+      </div>
+    </div>
+
+    <div id="ttErrorCard" class="hidden mt-2.5 overflow-y-auto min-h-0"></div>
+
+    <div id="ttResultBox" class="mt-2.5 flex-1 min-h-0 flex flex-col">
+      <div class="p-3 rounded-xl bg-zinc-950/90 border border-emerald-500/25 overflow-y-auto flex-1 min-h-0">
+        <div class="flex items-center justify-between gap-2 mb-1.5 sticky top-0 bg-zinc-950/95 py-0.5 z-10">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-[10px] uppercase text-emerald-400/80 font-semibold">Translation</span>
+            <span id="ttQcBadge" class="hidden"></span>
+          </div>
+          <button id="ttSpeakBnBtn" type="button" data-bn-audio-id="tooltip-lookup" data-idle-label="🔊 Listen" data-stop-label="⏹ Stop" class="px-2 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-semibold shrink-0">
+            <span class="bn-audio-label">🔊 Listen</span>
+          </button>
+        </div>
+        <p id="ttBanglaText" class="font-bn-book text-[15px] font-medium text-emerald-200 leading-relaxed"></p>
+        <div id="ttExtraMeta" class="hidden mt-2 pt-2 border-t border-zinc-800/90 space-y-1">
+          <p id="ttCoreMeanings" class="font-bn text-xs text-zinc-300"></p>
+          <p id="ttNuanceNote" class="font-bn text-[11px] text-amber-300/90"></p>
+        </div>
+      </div>
+      <p id="ttEnglishDef" class="mt-2 text-[11px] text-zinc-400 leading-relaxed line-clamp-2 shrink-0"></p>
+      <div class="mt-2.5 pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2 text-[11px] shrink-0">
+        <button id="ttSimplifyBtn" type="button" class="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-emerald-300 font-bn">✨ আরও সহজ</button>
+        <button id="ttToggleLiteralBtn" type="button" class="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300"><span id="ttToggleLiteralLabel">Switch to Instant</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL (Secure Server-Side Backend Architecture) -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none overflow-y-auto">
+    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-5 shadow-2xl animate-pop-in my-auto max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div class="flex items-center gap-2.5">
+          <svg class="w-9 h-9 block" aria-label="Logo"><use href="#boipoka-logo"></use></svg>
+          <div>
+            <h3 class="text-sm font-bold text-white">AI Backend Proxy, Style &amp; Audio Settings</h3>
+            <p class="text-[11px] text-zinc-400">API secrets stay safely on the server (.env) — never in localStorage</p>
+          </div>
+        </div>
+        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="mt-4 space-y-4">
+        <div id="backendConfigBanner"></div>
+
+        <div>
+          <label for="backendUrlInput" class="block text-xs font-semibold text-zinc-200 mb-1">Backend API Base URL</label>
+          <div class="flex items-center gap-2">
+            <input id="backendUrlInput" type="text" value="/api" class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
+            <button id="testApiKeyBtn" type="button" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap">🧪 Test Backend</button>
+          </div>
+          <div id="apiTestResultCard" class="hidden mt-3 rounded-xl p-3 text-xs"></div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <label for="modelSelect" class="block text-xs font-semibold text-zinc-200">AI Model</label>
+            <button id="fetchModelsBtn" type="button" class="px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-semibold">🔄 Fetch Models</button>
+          </div>
+          <select id="modelSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100">
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite — Ultra-Fast (Default)</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash — Book-Grade Literary</option>
+            <option value="gemini-2.5-flash">Gemini 2.5 Flash — Stable</option>
+            <option value="gemini-2.5-pro">Gemini 2.5 Pro — High Accuracy</option>
+            <option value="gemini-flash-latest">gemini-flash-latest</option>
+            <optgroup id="fetchedModelsOptGroup" label="☁️ Live Models From Backend" class="hidden"></optgroup>
+            <option value="custom">✏️ Custom Model ID...</option>
+          </select>
+          <p id="modelSyncStatus" class="hidden text-[11px] mt-1.5"></p>
+          <div id="customModelInputWrapper" class="hidden mt-2">
+            <input id="customModelInput" type="text" placeholder="e.g., gemini-3.5-flash-lite" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="thinkingSpeedSelect" class="block text-xs font-semibold text-zinc-200 mb-1.5">AI Speed / Thinking</label>
+            <select id="thinkingSpeedSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100">
+              <option value="fast">⚡ Ultra-Fast</option>
+              <option value="balanced">⚖️ Balanced</option>
+              <option value="deep">🧠 Deep Literary</option>
+            </select>
+          </div>
+          <div>
+            <label for="literaryStyleSelect" class="block text-xs font-semibold text-zinc-200 mb-1.5">Prose Style</label>
+            <select id="literaryStyleSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100">
+              <option value="literary">📖 Classic Literary</option>
+              <option value="accessible">🌿 Smooth &amp; Simple</option>
+              <option value="academic">🎓 Academic</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 cursor-pointer">
+          <input id="enableAsyncQcCheckbox" type="checkbox" class="mt-0.5 w-3.5 h-3.5 rounded" />
+          <div class="text-[11px]">
+            <span class="font-semibold text-zinc-200">✨ Async Background Translation Quality Control</span>
+            <p class="text-zinc-400 mt-0.5">Shows translation immediately, then runs quality scoring &amp; review asynchronously.</p>
+          </div>
+        </label>
+
+        <div class="pt-3.5 border-t border-zinc-800/90 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-emerald-300">🔊 Bangla Audio Settings</span>
+            <button id="testBnAudioBtn" type="button" data-bn-audio-id="settings-test" data-idle-label="Test Audio" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/35 text-[11px] font-semibold">
+              <span class="bn-audio-label">Test Audio</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="sm:col-span-2">
+              <select id="bnVoiceSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100"></select>
+            </div>
+            <div>
+              <select id="bnSpeedSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
+                <option value="0.85">0.85x</option>
+                <option value="1">1.0x</option>
+                <option value="1.15">1.15x</option>
+                <option value="1.3">1.3x</option>
+              </select>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-zinc-300">
+            <input id="bnAutoPlayCheckbox" type="checkbox" class="w-3.5 h-3.5 rounded" />
+            <span>Auto-play audio after translating a selection</span>
+          </label>
+          <div id="bnAudioTestStatus" class="hidden px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-emerald-300"></div>
+        </div>
+      </div>
+
+      <div class="mt-5 pt-3 border-t border-zinc-800 flex items-center justify-end gap-2">
+        <button id="cancelSettingsBtn" type="button" class="px-3.5 py-2 rounded-xl bg-zinc-800 text-xs font-medium text-zinc-300">Cancel</button>
+        <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Save Preferences</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ABOUT MODAL -->
+  <div id="aboutModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none overflow-y-auto">
+    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-5 shadow-2xl animate-pop-in">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div class="flex items-center gap-2.5">
+          <svg class="w-9 h-9 block"><use href="#boipoka-logo"></use></svg>
+          <div>
+            <h3 class="text-sm font-bold text-white">About BoiPoka Studio <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] font-mono text-emerald-300">v8.0</span></h3>
+            <p class="font-bn text-[11px] text-emerald-400/90">বইপোকা স্টুডিও — স্মার্ট বহুভাষিক PDF পাঠক</p>
+          </div>
+        </div>
+        <button id="closeAboutBtn" type="button" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="mt-4 space-y-4">
+        <p class="text-xs text-zinc-300 leading-relaxed">
+          <strong class="text-white">BoiPoka Studio v8</strong> is a modular multilingual PDF reader supporting 24 language choices with BCP 47 canonicalization, automatic multilingual detection, RTL Arabic/Persian rendering, capability-checked OCR, evidence-based TQC, pair-aware glossaries, and IndexedDB persistence.
+        </p>
+        <div class="p-4 rounded-2xl bg-zinc-950 border border-emerald-500/30 space-y-2 select-text">
+          <div class="text-sm font-bold text-white">Mohammad Rasid</div>
+          <a href="mailto:mohammadrasid2006@gmail.com" class="text-xs font-mono text-emerald-300 underline">mohammadrasid2006@gmail.com</a>
+          <div class="pt-2">
+            <button id="copyOwnerEmailBtn" type="button" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Copy Email</button>
+          </div>
+        </div>
+      </div>
+      <div class="mt-5 pt-3 border-t border-zinc-800 flex items-center justify-between">
+        <span class="text-[10px] text-zinc-500">© 2026 Mohammad Rasid • BoiPoka Studio v8</span>
+        <button id="aboutDoneBtn" type="button" class="px-4 py-1.5 rounded-xl bg-zinc-800 text-xs font-semibold text-white">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERFORMANCE MONITOR MODAL -->
+  <div id="perfModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none overflow-y-auto">
+    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-5 shadow-2xl animate-pop-in">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <h3 class="text-sm font-bold text-white">Performance &amp; Resource Monitor</h3>
+        <button id="closePerfBtn" type="button" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="perfModalBody" class="mt-4 space-y-3 text-xs"></div>
+      <div class="mt-5 pt-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button id="perfSweepMemBtn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-[11px] font-semibold text-amber-300">Sweep Memory</button>
+          <button id="perfClearDbBtn" type="button" class="px-3 py-1.5 rounded-xl bg-rose-500/15 text-[11px] font-semibold text-rose-300">Clear Cache DB</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="perfRefreshBtn" type="button" class="px-3 py-1.5 rounded-xl bg-zinc-800 text-[11px] text-zinc-200">Refresh</button>
+          <button id="perfDoneBtn" type="button" class="px-4 py-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST & MOBILE PILL -->
+  <div id="toastNotification" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-800 border border-zinc-700 text-xs font-medium text-white shadow-xl flex items-center gap-2">
+    <span id="toastIcon" class="text-emerald-400 shrink-0 font-bold">✓</span>
+    <span id="toastMessage">Ready</span>
+  </div>
+  <button id="mobileTranslatePill" type="button" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-semibold shadow-2xl border border-emerald-300/40 flex items-center gap-2">
+    <i data-lucide="languages" class="w-4 h-4 shrink-0"></i>
+    <span id="mobileTranslatePillText">Translate</span>
+  </button>
+
+  <!-- ES Module Entry Point -->
+  <script type="module" src="./js/app.js"></script>
+  <script>
+    // Friendly guidance if index.html is opened directly over file:// (where browsers block type="module")
+    window.addEventListener('DOMContentLoaded', function () {
+      setTimeout(function () {
+        if (!window.__BOIPOKA_BOOTED__ && window.location.protocol === 'file:') {
+          var notice = document.createElement('div');
+          notice.className = 'fixed inset-0 z-50 bg-zinc-950/95 flex items-center justify-center p-6 text-center';
+          notice.innerHTML =
+            '<div class="max-w-md bg-zinc-900 border border-emerald-500/40 rounded-2xl p-6 space-y-3 shadow-2xl">' +
+            '<h2 class="text-base font-bold text-white">Open Standalone HTML or Start Local Server</h2>' +
+            '<p class="text-xs text-zinc-300 leading-relaxed">Browsers block ES module scripts (<code class="text-emerald-300">index.html</code>) over <code class="text-amber-300">file://</code>. Open the standalone build directly, or run <code class="text-emerald-300">npm run server</code> and visit <code class="text-emerald-300">http://localhost:8787</code>.</p>' +
+            '<a href="./boipoka-studio-v8-standalone.html" class="inline-block px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Open boipoka-studio-v8-standalone.html</a>' +
+            '</div>';
+          document.body.appendChild(notice);
+        }
+      }, 450);
+    });
+  </script>
+</body>
+</html>

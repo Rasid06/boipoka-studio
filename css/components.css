@@ -1,0 +1,58 @@
+/* Floating Popover Container */
+#floatingTooltip:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  max-height: min(76vh, 540px);
+}
+
+/* Floating Popover Entrance */
+@keyframes popIn {
+  0% { opacity: 0; transform: translateY(6px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-pop-in {
+  animation: popIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Tap Ripple */
+@keyframes tapRipple {
+  0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
+}
+.word-tap-indicator {
+  position: fixed;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.35);
+  border: 2px solid #34d399;
+  pointer-events: none;
+  z-index: 60;
+  animation: tapRipple 0.42s ease-out forwards;
+}
+
+/* Flashcard 3D Flip */
+.perspective-1000 {
+  perspective: 1000px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.backface-hidden {
+  backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Lazy-Loaded PDF Page Skeleton */
+@keyframes pageShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.pdf-page-skeleton {
+  background: linear-gradient(90deg, #f4f4f5 25%, #e4e4f7 50%, #f4f4f5 75%);
+  background-size: 200% 100%;
+  animation: pageShimmer 1.6s infinite linear;
+}
