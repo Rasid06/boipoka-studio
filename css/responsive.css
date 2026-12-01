@@ -3,11 +3,11 @@
   #floatingTooltip {
     left: 10px !important;
     right: 10px !important;
-    bottom: 12px !important;
+    bottom: 88px !important;
     top: auto !important;
     width: auto !important;
     max-width: none !important;
-    max-height: 58dvh;
+    max-height: 52dvh;
     overflow-y: auto;
   }
 }

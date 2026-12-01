@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BoiPoka Studio v9 — Smart Multilingual PDF Reader</title>
 
   <!-- Custom BoiPoka Studio SVG Favicon (same-origin local asset) -->
@@ -62,50 +62,75 @@
     </symbol>
   </svg>
 
-  <!-- SINGLE CLEAN TOP BAR (52px–54px, #0d0f12) -->
-  <header class="h-[52px] sm:h-[54px] bg-[#0d0f12] border-b border-white/[0.06] px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30 select-none">
-    <!-- Left: Logo + v9 badge, muted PDF title, borderless Open PDF + Sample dropdown trigger -->
-    <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-      <div class="flex items-center gap-2 shrink-0">
-        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0">
-          <svg class="w-7 h-7 sm:w-8 sm:h-8 block" aria-label="BoiPoka Studio Logo"><use href="#boipoka-logo"></use></svg>
+  <!-- SINGLE CLEAN TOP BAR (2 compact non-overlapping rows on mobile <640px, single 54px bar on sm+) -->
+  <header class="w-full bg-[#0d0f12] border-b border-white/[0.06] px-2.5 sm:px-4 py-1.5 sm:py-0 sm:h-[54px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2 shrink-0 z-30 select-none">
+    <!-- Row 1 (mobile) / Left+Right ends (desktop) via sm:contents -->
+    <div class="w-full sm:w-auto flex items-center justify-between gap-1.5 sm:gap-2.5 min-w-0 sm:order-1">
+      <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0">
+            <svg class="w-7 h-7 sm:w-8 sm:h-8 block" aria-label="BoiPoka Studio Logo"><use href="#boipoka-logo"></use></svg>
+          </div>
+          <div class="hidden sm:flex items-center gap-1.5 min-w-0">
+            <h1 class="text-[13px] font-semibold tracking-tight text-zinc-100 leading-none whitespace-nowrap">
+              BoiPoka
+            </h1>
+            <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono leading-none">v9</span>
+          </div>
         </div>
-        <div class="hidden sm:flex items-center gap-1.5 min-w-0">
-          <h1 class="text-[13px] font-semibold tracking-tight text-zinc-100 leading-none whitespace-nowrap">
-            BoiPoka
-          </h1>
-          <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono leading-none">v9</span>
+
+        <span class="hidden sm:inline-block h-4 w-px bg-white/[0.08] shrink-0"></span>
+
+        <p class="text-[11px] text-zinc-500 truncate max-w-[88px] min-[400px]:max-w-[125px] sm:max-w-[155px] lg:max-w-[220px]" id="docTitleLabel" title="No PDF loaded">No PDF loaded</p>
+
+        <div class="inline-flex items-center rounded-lg hover:bg-white/[0.05] transition shrink-0">
+          <label class="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-l-lg text-zinc-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap">
+            <i data-lucide="folder-open" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+            <span>Open</span>
+            <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" class="hidden" />
+          </label>
+          <button id="openPdfMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="openPdfMenu" title="Document options & Sample Book" class="px-1.5 py-1 rounded-r-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition">
+            <i data-lucide="chevron-down" class="w-3 h-3"></i>
+          </button>
         </div>
       </div>
 
-      <span class="hidden sm:inline-block h-4 w-px bg-white/[0.08] shrink-0"></span>
-
-      <p class="text-[11px] text-zinc-500 truncate max-w-[68px] min-[400px]:max-w-[100px] sm:max-w-[155px] lg:max-w-[220px]" id="docTitleLabel" title="No PDF loaded">No PDF loaded</p>
-
-      <div class="inline-flex items-center rounded-lg hover:bg-white/[0.05] transition shrink-0">
-        <label class="cursor-pointer inline-flex items-center gap-1.5 px-2 py-1.5 rounded-l-lg text-zinc-300 hover:text-white text-[11px] sm:text-xs font-medium transition whitespace-nowrap">
-          <i data-lucide="folder-open" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
-          <span class="hidden min-[380px]:inline">Open PDF</span>
-          <span class="min-[380px]:hidden">Open</span>
-          <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" class="hidden" />
-        </label>
-        <button id="openPdfMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="openPdfMenu" title="Document options & Sample Book" class="px-1.5 py-1.5 rounded-r-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition">
-          <i data-lucide="chevron-down" class="w-3 h-3"></i>
+      <!-- Mobile-only quick Studio + Settings on Row 1 right -->
+      <div class="flex sm:hidden items-center gap-1 shrink-0">
+        <button id="mobileStudioBtn" type="button" title="Open Studio (Lookup, Page AI, QC, Saved, Cards)" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold transition">
+          <i data-lucide="languages" class="w-3.5 h-3.5 shrink-0"></i><span>Studio</span>
+        </button>
+        <button id="workspaceMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspaceMenuPopover" title="Workspace, AI Settings & Studio" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/[0.06] text-zinc-300 hover:text-white text-xs font-medium transition shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+          <i data-lucide="settings-2" class="w-4 h-4 shrink-0"></i>
         </button>
       </div>
     </div>
 
-    <!-- Center: Compact Language Summary Pill (opens Portal outside clipping containers) -->
-    <div class="flex items-center justify-center min-w-0">
-      <button id="langSummaryPillBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="langPortalPopover" title="Source, Target & OCR Language Controls" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 max-w-[125px] min-[390px]:max-w-[175px] sm:max-w-[260px] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+    <!-- Center: Compact Language Summary Pill (Row 2 left on mobile, centered on desktop) -->
+    <div class="w-full sm:w-auto flex items-center justify-between sm:justify-center gap-1.5 min-w-0 sm:order-2">
+      <button id="langSummaryPillBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="langPortalPopover" title="Source, Target & OCR Language Controls" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-200 max-w-[165px] sm:max-w-[260px] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
         <span id="langSummaryDot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
         <span id="langSummaryPillText" class="truncate">AUTO → বাংলা</span>
         <i data-lucide="chevron-down" class="w-3 h-3 text-zinc-400 shrink-0"></i>
       </button>
+
+      <!-- Mobile Row 2 right: Mode Switch + Theme Switch directly accessible -->
+      <div class="flex sm:hidden items-center gap-1 shrink-0">
+        <div class="flex items-center bg-black/40 border border-white/[0.07] rounded-lg p-0.5 shrink-0">
+          <button type="button" data-mode-mirror="book-ai" class="mode-mirror-ai px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-[#10B981]">AI</button>
+          <button type="button" data-mode-mirror="basic" class="mode-mirror-basic px-1.5 py-0.5 rounded text-[10px] font-medium text-zinc-400">Inst</button>
+        </div>
+        <div class="flex items-center bg-black/40 border border-white/[0.07] rounded-lg p-0.5 shrink-0">
+          <button type="button" data-theme="light" class="theme-btn px-1.5 py-0.5 rounded text-[10px] bg-white/[0.12] text-white" title="Light"><i data-lucide="sun" class="w-3 h-3"></i></button>
+          <button type="button" data-theme="sepia" class="theme-btn px-1.5 py-0.5 rounded text-[10px] text-zinc-400" title="Sepia"><i data-lucide="book-open" class="w-3 h-3"></i></button>
+          <button type="button" data-theme="dark" class="theme-btn px-1.5 py-0.5 rounded text-[10px] text-zinc-400" title="Dark"><i data-lucide="moon" class="w-3 h-3"></i></button>
+        </div>
+      </div>
     </div>
 
-    <!-- Right: Mode Switch, Theme Switcher, Single Workspace Settings Menu -->
-    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+    <!-- Desktop Right: Mode Switch, Theme Switcher, Single Workspace Settings Menu -->
+    <div class="hidden sm:flex items-center gap-2 shrink-0 sm:order-3">
       <div class="flex items-center bg-black/40 border border-white/[0.07] rounded-lg p-0.5 shrink-0" title="Switch Translation Engine">
         <button id="modeBookAiBtn" type="button" class="px-2 py-1 rounded-md text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 flex items-center gap-1 whitespace-nowrap">
           <span class="hidden md:inline">Book-Grade AI</span>
@@ -116,14 +141,14 @@
         </button>
       </div>
 
-      <div class="hidden min-[480px]:flex items-center bg-black/40 border border-white/[0.07] rounded-lg p-0.5 shrink-0" title="Reading Paper Theme">
+      <div class="flex items-center bg-black/40 border border-white/[0.07] rounded-lg p-0.5 shrink-0" title="Reading Paper Theme">
         <button type="button" data-theme="light" class="theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium transition bg-zinc-800 text-white" title="Light Paper"><i data-lucide="sun" class="w-3.5 h-3.5"></i></button>
         <button type="button" data-theme="sepia" class="theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition" title="Warm Sepia"><i data-lucide="book-open" class="w-3.5 h-3.5"></i></button>
         <button type="button" data-theme="dark" class="theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition" title="Dark Warm Paper"><i data-lucide="moon" class="w-3.5 h-3.5"></i></button>
       </div>
 
-      <button id="workspaceMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspaceMenuPopover" title="Workspace, AI Settings & Studio" class="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-white/[0.06] text-zinc-300 hover:text-white text-xs font-medium transition shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
-        <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+      <button id="desktopWorkspaceMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspaceMenuPopover" title="Workspace, AI Settings & Studio" class="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-white/[0.06] text-zinc-300 hover:text-white text-xs font-medium transition shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+        <span id="desktopApiStatusDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
         <i data-lucide="settings-2" class="w-4 h-4 shrink-0"></i>
       </button>
     </div>
@@ -241,7 +266,7 @@
 
         <div class="flex items-center gap-1 flex-wrap justify-center">
           <button id="tapWordModeBtn" type="button" title="Tap any word to translate" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold transition whitespace-nowrap">
-            <span>👆</span><span class="hidden min-[420px]:inline">Tap Word</span>
+            <span>👆</span><span>Tap</span>
           </button>
           <button id="subOcrPageBtn" type="button" title="Run Web Worker OCR on scanned pages" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/[0.08] text-violet-300 text-[11px] font-medium transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed">
             <i data-lucide="scan-text" class="w-3.5 h-3.5 shrink-0"></i><span>OCR</span>

@@ -109,6 +109,8 @@ export class AppUI {
       openPdfMenuBtn: document.getElementById('openPdfMenuBtn'),
       openPdfMenu: document.getElementById('openPdfMenu'),
       workspaceMenuBtn: document.getElementById('workspaceMenuBtn'),
+      desktopWorkspaceMenuBtn: document.getElementById('desktopWorkspaceMenuBtn'),
+      mobileStudioBtn: document.getElementById('mobileStudioBtn'),
       workspaceMenuPopover: document.getElementById('workspaceMenuPopover'),
       sidebarResizer: document.getElementById('sidebarResizer'),
       dividerCollapseBtn: document.getElementById('dividerCollapseBtn'),
@@ -264,6 +266,7 @@ export class AppUI {
       this.els.openPdfMenuBtn?.setAttribute('aria-expanded', 'false');
       this.els.workspaceMenuPopover?.classList.add('hidden');
       this.els.workspaceMenuBtn?.setAttribute('aria-expanded', 'false');
+      this.els.desktopWorkspaceMenuBtn?.setAttribute('aria-expanded', 'false');
     };
 
     this.els.openPdfMenuBtn?.addEventListener('click', (e) => {
@@ -274,9 +277,20 @@ export class AppUI {
       e.stopPropagation();
       togglePortalMenu(this.els.workspaceMenuBtn, this.els.workspaceMenuPopover, [this.els.openPdfMenu]);
     });
+    this.els.desktopWorkspaceMenuBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePortalMenu(this.els.desktopWorkspaceMenuBtn, this.els.workspaceMenuPopover, [this.els.openPdfMenu]);
+    });
     this.els.openPdfMenu?.addEventListener('click', () => closeHeaderMenus());
     this.els.workspaceMenuPopover?.addEventListener('click', (e) => {
       if (e.target.closest('button')) closeHeaderMenus();
+    });
+    document.querySelectorAll('[data-mode-mirror]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.modeMirror;
+        this.applyTranslationMode(mode);
+        this.showToast(mode === 'book-ai' ? 'Book-Grade AI mode active' : 'Instant translation mode active');
+      });
     });
     if (typeof document !== 'undefined') {
       document.addEventListener('click', (e) => {
@@ -284,9 +298,14 @@ export class AppUI {
           this.els.openPdfMenu?.classList.add('hidden');
           this.els.openPdfMenuBtn?.setAttribute('aria-expanded', 'false');
         }
-        if (!this.els.workspaceMenuPopover?.contains(e.target) && !this.els.workspaceMenuBtn?.contains(e.target)) {
+        if (
+          !this.els.workspaceMenuPopover?.contains(e.target) &&
+          !this.els.workspaceMenuBtn?.contains(e.target) &&
+          !this.els.desktopWorkspaceMenuBtn?.contains(e.target)
+        ) {
           this.els.workspaceMenuPopover?.classList.add('hidden');
           this.els.workspaceMenuBtn?.setAttribute('aria-expanded', 'false');
+          this.els.desktopWorkspaceMenuBtn?.setAttribute('aria-expanded', 'false');
         }
       });
     }
@@ -303,6 +322,10 @@ export class AppUI {
     };
 
     this.els.toggleSidebarBtn?.addEventListener('click', () => {
+      const isHidden = this.els.vocabSidebar.classList.contains('hidden');
+      setSidebarVisible(isHidden);
+    });
+    this.els.mobileStudioBtn?.addEventListener('click', () => {
       const isHidden = this.els.vocabSidebar.classList.contains('hidden');
       setSidebarVisible(isHidden);
     });
@@ -491,6 +514,16 @@ export class AppUI {
         ? 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-white/[0.12] text-white flex items-center gap-1 whitespace-nowrap'
         : 'px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
     }
+    document.querySelectorAll('.mode-mirror-ai').forEach((el) => {
+      el.className = isAi
+        ? 'mode-mirror-ai px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-[#10B981]'
+        : 'mode-mirror-ai px-1.5 py-0.5 rounded text-[10px] font-medium text-zinc-400';
+    });
+    document.querySelectorAll('.mode-mirror-basic').forEach((el) => {
+      el.className = !isAi
+        ? 'mode-mirror-basic px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white/[0.12] text-white'
+        : 'mode-mirror-basic px-1.5 py-0.5 rounded text-[10px] font-medium text-zinc-400';
+    });
     settingsManager.save(state);
   }
 

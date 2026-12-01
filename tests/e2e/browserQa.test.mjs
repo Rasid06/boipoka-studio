@@ -207,17 +207,36 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
         await page.goto(baseUrl, { waitUntil: 'networkidle' });
         await page.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
 
-        const metrics = await page.evaluate(() => ({
-          scrollWidth: document.documentElement.scrollWidth,
-          innerWidth: window.innerWidth,
-          headerHeight: document.querySelector('header')?.getBoundingClientRect().height || 0
-        }));
+        const metrics = await page.evaluate(() => {
+          const btns = Array.from(document.querySelectorAll('header button, header label')).filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+          let overlapped = false;
+          for (let i = 0; i < btns.length; i++) {
+            for (let j = i + 1; j < btns.length; j++) {
+              const a = btns[i].getBoundingClientRect();
+              const b = btns[j].getBoundingClientRect();
+              if (a.left < b.right - 2 && a.right > b.left + 2 && a.top < b.bottom - 2 && a.bottom > b.top + 2) {
+                overlapped = true;
+              }
+            }
+          }
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            headerHeight: document.querySelector('header')?.getBoundingClientRect().height || 0,
+            overlapped
+          };
+        });
 
         assert.ok(
           metrics.scrollWidth <= metrics.innerWidth,
           `Horizontal overflow at ${width}px: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`
         );
-        assert.ok(metrics.headerHeight >= 48 && metrics.headerHeight <= 60, `Single compact top bar height at ${width}px (got ${metrics.headerHeight}px)`);
+        const maxHdr = width < 640 ? 96 : 60;
+        assert.ok(metrics.headerHeight >= 48 && metrics.headerHeight <= maxHdr, `Header height at ${width}px (got ${metrics.headerHeight}px)`);
+        assert.equal(metrics.overlapped, false, `Header interactive buttons must not overlap at ${width}px`);
 
         // Open Language & OCR Portal and assert it never clips
         await page.locator('#langSummaryPillBtn').focus();

@@ -22,6 +22,7 @@ export class SettingsUI {
       cancelBtn: document.getElementById('cancelSettingsBtn'),
       saveBtn: document.getElementById('saveSettingsBtn'),
       apiStatusDot: document.getElementById('apiStatusDot'),
+      desktopApiStatusDot: document.getElementById('desktopApiStatusDot'),
       backendBanner: document.getElementById('backendConfigBanner'),
       testBackendBtn: document.getElementById('testApiKeyBtn'),
       testResultCard: document.getElementById('apiTestResultCard'),
@@ -166,10 +167,9 @@ export class SettingsUI {
   updateBackendStatusUI() {
     const state = stateManager.getState();
     const bs = state.backendStatus;
-    const dot = this.els.apiStatusDot;
     const banner = this.els.backendBanner;
-
-    if (dot) {
+    const dots = [this.els.apiStatusDot, this.els.desktopApiStatusDot].filter(Boolean);
+    for (const dot of dots) {
       if (bs.waking) {
         dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
         dot.title = bs.message;

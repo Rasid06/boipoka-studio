@@ -288,8 +288,8 @@ export class PdfRenderer {
         typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
         state.deviceProfile?.maxDpr || 1.5
       );
-      const zoomCompensatedDpr = state.scale < 1 ? Math.min(3.0, 1.5 / Math.max(0.35, state.scale)) : 1;
-      let dpr = Math.min(3.0, Math.max(baseDpr, zoomCompensatedDpr));
+      const zoomCompensatedDpr = state.scale < 1.2 ? Math.min(4.0, 2.2 / Math.max(0.35, state.scale)) : 1;
+      let dpr = Math.min(4.0, Math.max(baseDpr, zoomCompensatedDpr));
       if (rawPixels * dpr * dpr > 6500000) {
         dpr = Math.max(1, Math.sqrt(6500000 / rawPixels));
       }
