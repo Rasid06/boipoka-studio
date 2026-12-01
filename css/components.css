@@ -1,3 +1,11 @@
+/* Floating Glass Bottom PDF Toolbar */
+.glass-pill-toolbar {
+  background: rgba(19, 22, 27, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 14px 40px -6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
 /* Floating Popover Container */
 #floatingTooltip:not(.hidden) {
   display: flex;
@@ -52,7 +60,7 @@
   100% { background-position: 200% 0; }
 }
 .pdf-page-skeleton {
-  background: linear-gradient(90deg, #f4f4f5 25%, #e4e4f7 50%, #f4f4f5 75%);
+  background: linear-gradient(90deg, #e7e5e4 25%, #d6d3d1 50%, #e7e5e4 75%);
   background-size: 200% 100%;
   animation: pageShimmer 1.6s infinite linear;
 }

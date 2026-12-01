@@ -1,28 +1,23 @@
 /**
- * BoiPoka Studio v7 — Hybrid PDF Text Extractor & Usability Evaluator
- * Preserves reading order, detects scanned/empty pages, and merges OCR results cleanly.
+ * BoiPoka Studio v9 — Hybrid PDF Text Extractor & Usability Evaluator
+ * Preserves reading order, detects scanned/empty pages, and shares one canonical OCR cache contract.
  */
 
+import { stateManager } from '../core/stateManager.js';
 import { detectTextLanguage } from '../language/languageDetector.js';
 import { ocrCache } from '../ocr/ocrCache.js';
+import { resolveOcrModel } from '../ocr/ocrCapabilityMatrix.js';
 import { perfMonitor } from '../utils/performance.js';
 
-/**
- * Evaluate whether native PDF.js text is meaningful or indicates a scanned/image page.
- * @param {string} text
- * @returns {{ isUsable: boolean, meaningfulChars: number, reason: string }}
- */
 export function evaluateTextUsability(text) {
   const cleaned = String(text || '').trim();
   if (!cleaned) {
     return { isUsable: false, meaningfulChars: 0, reason: 'empty' };
   }
 
-  // Count meaningful Unicode letters/digits across all scripts (ignoring artifacts/replacement chars)
   const meaningfulMatches = cleaned.match(/[\p{L}\p{N}]/gu) || [];
   const meaningfulChars = meaningfulMatches.length;
 
-  // Detect PDF font encoding garbage (high ratio of replacement chars or isolated symbols)
   const garbageMatches = cleaned.match(/[\uFFFD\u0000-\u001F]/g) || [];
   if (garbageMatches.length > meaningfulChars * 0.25) {
     return { isUsable: false, meaningfulChars, reason: 'corrupted-encoding' };
@@ -35,11 +30,6 @@ export function evaluateTextUsability(text) {
   return { isUsable: true, meaningfulChars, reason: 'ok' };
 }
 
-/**
- * Reconstruct readable lines & paragraph boundaries from PDF.js textContent items.
- * @param {Array} items
- * @returns {string}
- */
 export function reconstructTextOrder(items = []) {
   if (!Array.isArray(items) || items.length === 0) return '';
   const parts = [];
@@ -75,6 +65,26 @@ export class TextExtractor {
     this.pageTextCache.clear();
   }
 
+  invalidatePage(pageNum) {
+    this.pageTextCache.delete(pageNum);
+  }
+
+  setOcrResult(pageNum, ocrRecord, precomputedDetection = null) {
+    if (!ocrRecord?.text || !evaluateTextUsability(ocrRecord.text).isUsable) return null;
+    const detection = precomputedDetection || detectTextLanguage(ocrRecord.text, { level: 'page' });
+    const merged = {
+      pageNum,
+      text: ocrRecord.text,
+      isUsable: true,
+      needsOcr: false,
+      source: 'ocr-cache',
+      ocrMetadata: ocrRecord,
+      detection
+    };
+    this.pageTextCache.set(pageNum, merged);
+    return merged;
+  }
+
   evictFarPages(centerPage, radius = 20) {
     if (this.pageTextCache.size <= 30) return;
     for (const pageNum of Array.from(this.pageTextCache.keys())) {
@@ -84,8 +94,8 @@ export class TextExtractor {
     }
   }
 
-  async extractPage(pdfDoc, pdfName, pageNum, options = {}) {
-    const { skipOcrFallback = false, ocrLangConfig = 'auto' } = options;
+  async extractPage(pdfDoc, documentIdOrName, pageNum, options = {}) {
+    const { skipOcrFallback = false, ocrLangConfig = null } = options;
 
     if (this.pageTextCache.has(pageNum)) {
       const cached = this.pageTextCache.get(pageNum);
@@ -129,20 +139,28 @@ export class TextExtractor {
     }
 
     if (!skipOcrFallback) {
-      const ocrRecord = await ocrCache.get(pdfName, pageNum, ocrLangConfig);
+      const state = stateManager.getState();
+      const docKey = documentIdOrName || state.documentId || state.pdfName || 'doc';
+      const pref = ocrLangConfig || state.ocr?.languageConfig || state.ocrLanguage || 'auto';
+      const resolved = resolveOcrModel(pref, {
+        sourceLanguage: state.sourceLanguage,
+        detectedPageLanguage: state.detectedDocLanguage?.perPage?.[pageNum] || (state.detectedDocLanguage?.isMixed ? null : state.detectedDocLanguage)
+      });
+
+      const pageMetaLang = state.ocr?.pageMetadata?.[pageNum]?.languageConfig;
+      let ocrRecord = null;
+      if (pref === 'auto') {
+        ocrRecord =
+          (pageMetaLang && (await ocrCache.get(docKey, pageNum, pageMetaLang, state.pdfName))) ||
+          (resolved.traineddata && !resolved.uncertainDefault && (await ocrCache.get(docKey, pageNum, resolved.traineddata, state.pdfName))) ||
+          (await ocrCache.get(docKey, pageNum, 'auto', state.pdfName)) ||
+          (resolved.traineddata && (await ocrCache.get(docKey, pageNum, resolved.traineddata, state.pdfName)));
+      } else if (resolved.traineddata) {
+        ocrRecord = await ocrCache.get(docKey, pageNum, resolved.traineddata, state.pdfName);
+      }
+
       if (ocrRecord && ocrRecord.text && evaluateTextUsability(ocrRecord.text).isUsable) {
-        const detection = detectTextLanguage(ocrRecord.text, { level: 'page' });
-        const merged = {
-          pageNum,
-          text: ocrRecord.text,
-          isUsable: true,
-          needsOcr: false,
-          source: 'ocr-cache',
-          ocrMetadata: ocrRecord,
-          detection
-        };
-        this.pageTextCache.set(pageNum, merged);
-        return merged;
+        return this.setOcrResult(pageNum, ocrRecord);
       }
     }
 

@@ -2,6 +2,7 @@
  * BoiPoka Studio v8 — Provider-Independent AI & Capability Service
  */
 
+import { DEFAULT_USER_SETTINGS } from '../config/appConfig.js';
 import { stateManager } from '../core/stateManager.js';
 import { getRegistryEntry } from '../config/languageRegistry.js';
 import { normalizeModelId } from '../utils/helpers.js';
@@ -11,9 +12,9 @@ export class AiProvider {
   getActiveModel() {
     const state = stateManager.getState();
     if (state.model === 'custom') {
-      return normalizeModelId(state.customModel) || 'gemini-3.5-flash-lite';
+      return normalizeModelId(state.customModel) || DEFAULT_USER_SETTINGS.model;
     }
-    return normalizeModelId(state.model) || 'gemini-3.5-flash-lite';
+    return normalizeModelId(state.model) || DEFAULT_USER_SETTINGS.model;
   }
 
   /**

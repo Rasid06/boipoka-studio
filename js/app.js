@@ -13,7 +13,7 @@ import { initPdfWorker } from './pdf/pdfManager.js';
 import { pdfRenderer } from './pdf/pdfRenderer.js';
 import { database } from './storage/database.js';
 import { migrationManager } from './storage/migrationManager.js';
-import { settingsManager } from './storage/settingsManager.js';
+import { applyPreferencesToState, settingsManager } from './storage/settingsManager.js';
 import { translationCache } from './translation/translationCache.js';
 import { appUI } from './ui/appUI.js';
 import { languageUI } from './ui/languageUI.js';
@@ -28,7 +28,7 @@ async function hydrateAsyncData() {
   try {
     const migrationStatus = await migrationManager.run();
     const prefs = await settingsManager.load();
-    Object.assign(state, prefs);
+    applyPreferencesToState(state, prefs);
 
     appUI.applyTheme(state.theme);
     appUI.applyTranslationMode(state.translationMode);
@@ -82,7 +82,7 @@ function bootstrap() {
   // Load synchronous local preferences first so UI renders immediately with zero async delay
   try {
     const localPrefs = settingsManager.loadLocal();
-    Object.assign(state, localPrefs);
+    applyPreferencesToState(state, localPrefs);
   } catch {
     // Keep defaults
   }

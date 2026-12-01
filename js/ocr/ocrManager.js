@@ -1,14 +1,15 @@
 /**
- * BoiPoka Studio v8 — Multilingual Hybrid OCR Queue Manager
- * - Uses ocrCapabilityMatrix for truthful language/model resolution
- * - Current-page priority, nearby-page priority, background queue
- * - Reusable worker lifecycle, pause/resume/cancel, retry, preprocessing, and language detection on OCR text
+ * BoiPoka Studio v9 — Multilingual Hybrid OCR Queue Manager
+ * - Independent per-page OCR model resolution in Auto mode
+ * - Unified OCR cache contract & forceRetry invalidation of pageTextCache
+ * - Current-page priority, pause/resume/cancel, single reusable worker lifecycle
  */
 
 import { AppError, ERROR_CATEGORIES, errorHandler } from '../core/errorHandler.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { detectTextLanguage } from '../language/languageDetector.js';
+import { textExtractor } from '../pdf/textExtractor.js';
 import { perfMonitor } from '../utils/performance.js';
 import { preprocessCanvasForOcr } from './imagePreprocessor.js';
 import { ocrCache } from './ocrCache.js';
@@ -22,20 +23,30 @@ export class OcrManager {
     this._idleTimer = null;
     this._extractNativePageTextFn = null;
     this._attachOverlayFn = null;
+    this._scheduleFn = null;
   }
 
-  configureHandlers({ extractNativePageTextFn, attachOverlayFn }) {
-    this._extractNativePageTextFn = extractNativePageTextFn;
-    this._attachOverlayFn = attachOverlayFn;
+  configureHandlers({ extractNativePageTextFn, attachOverlayFn, scheduleFn } = {}) {
+    if (extractNativePageTextFn !== undefined) this._extractNativePageTextFn = extractNativePageTextFn;
+    if (attachOverlayFn !== undefined) this._attachOverlayFn = attachOverlayFn;
+    if (scheduleFn !== undefined) this._scheduleFn = scheduleFn;
   }
 
+  /**
+   * Resolve OCR traineddata independently for the given pageNum.
+   * Never lets another page's per-page detection bleed onto sibling queued pages.
+   */
   resolveLanguageConfig(overrideLang = null, pageNum = null) {
     const state = stateManager.getState();
-    const pref = overrideLang || state.ocr.languageConfig || 'auto';
+    const pref = overrideLang || state.ocr.languageConfig || state.ocrLanguage || 'auto';
     const pageDet = pageNum ? state.detectedDocLanguage?.perPage?.[pageNum] : null;
+    const fallbackDocDet =
+      pageDet ||
+      (state.detectedDocLanguage?.isMixed ? null : state.detectedDocLanguage);
+
     return resolveOcrModel(pref, {
       sourceLanguage: state.sourceLanguage,
-      detectedPageLanguage: pageDet || state.detectedDocLanguage
+      detectedPageLanguage: fallbackDocDet
     });
   }
 
@@ -55,15 +66,15 @@ export class OcrManager {
     }
 
     const { includeNeighbors = true, langOverride = null, forceRetry = false } = options;
-    const resolution = this.resolveLanguageConfig(langOverride, targetPage);
+    const preflight = this.resolveLanguageConfig(langOverride, targetPage);
 
-    if (!resolution.supported) {
+    if (!preflight.supported) {
       const err = errorHandler.record(
         new AppError({
           category: ERROR_CATEGORIES.OCR_UNSUPPORTED_LANG,
           code: 'OCR_UNSUPPORTED',
-          message: resolution.reason,
-          userMessage: resolution.reason,
+          message: preflight.reason,
+          userMessage: preflight.reason,
           retryable: false
         }),
         `ocr:page:${targetPage}`
@@ -79,9 +90,7 @@ export class OcrManager {
       return;
     }
 
-    const langConfig = resolution.traineddata;
     const pages = [targetPage];
-
     if (includeNeighbors) {
       const radius = state.deviceProfile.ocrBatchSize || 1;
       for (let offset = 1; offset <= radius; offset++) {
@@ -90,11 +99,21 @@ export class OcrManager {
       }
     }
 
+    const docKey = state.documentId || state.pdfName || 'doc';
+
     for (const p of pages) {
-      if (forceRetry) state.ocr.completedPages.delete(p);
+      if (forceRetry) {
+        state.ocr.completedPages.delete(p);
+        delete state.ocr.pageMetadata[p];
+        textExtractor.invalidatePage(p);
+        ocrCache.invalidatePage(docKey, p);
+        // Remove stale queued job for the same page so retry runs with fresh override
+        this._queue = this._queue.filter((q) => q.pageNum !== p);
+      }
       const alreadyQueued = this._queue.some((q) => q.pageNum === p);
       if (!state.ocr.completedPages.has(p) && !alreadyQueued && state.ocr.activePage !== p) {
-        this._queue.push({ pageNum: p, langConfig, forceRetry });
+        // Store the preference/override (e.g. 'auto' or explicit model), NEVER another page's resolved traineddata
+        this._queue.push({ pageNum: p, langOverride, forceRetry });
       }
     }
 
@@ -114,8 +133,8 @@ export class OcrManager {
       visible: true,
       paused: false,
       pageNum: targetPage,
-      langConfig,
-      text: `Initializing OCR (${langConfig}) for Page ${targetPage}...`
+      langConfig: preflight.traineddata,
+      text: `Initializing OCR (${preflight.traineddata}) for Page ${targetPage}...`
     });
 
     this._processQueue(this._sessionId);
@@ -179,43 +198,80 @@ export class OcrManager {
 
     this.reprioritizeQueue();
     const job = this._queue.shift();
-    const { pageNum, langConfig, forceRetry } = job;
+    const { pageNum, langOverride, forceRetry } = job;
     state.ocr.activePage = pageNum;
     state.ocr.queueLength = this._queue.length;
     perfMonitor.metrics.backgroundQueueLength = this._queue.length;
 
+    const docKey = state.documentId || state.pdfName || 'doc';
     const ocrScale = state.deviceProfile.ocrScale || 1.65;
-    const cacheOpts = { preprocessed: forceRetry, scale: ocrScale };
+    const scheduleNext = (delay = 0) => {
+      if (typeof this._scheduleFn === 'function') {
+        this._scheduleFn(() => this._processQueue(sessionId));
+      } else {
+        setTimeout(() => this._processQueue(sessionId), delay);
+      }
+    };
 
     try {
+      // 1. Skip OCR if page already has usable native text (unless user explicitly forced Retry OCR)
+      if (!forceRetry && this._extractNativePageTextFn) {
+        const native = await this._extractNativePageTextFn(pageNum, { skipOcrFallback: true });
+        if (native?.isUsable) {
+          state.ocr.completedPages.add(pageNum);
+          state.ocr.pageMetadata[pageNum] = {
+            pageNumber: pageNum,
+            status: 'native-text-usable',
+            languageConfig: 'native',
+            confidence: 100,
+            uncertain: false,
+            text: native.text
+          };
+          state.ocr.activePage = null;
+          scheduleNext(0);
+          return;
+        }
+      }
+
+      // 2. Resolve OCR model independently for THIS specific pageNum
+      const resolution = this.resolveLanguageConfig(langOverride, pageNum);
+      if (!resolution.supported) {
+        const err = errorHandler.record(
+          new AppError({
+            category: ERROR_CATEGORIES.OCR_UNSUPPORTED_LANG,
+            code: 'OCR_UNSUPPORTED',
+            message: resolution.reason,
+            userMessage: resolution.reason,
+            retryable: false
+          }),
+          `ocr:page:${pageNum}`
+        );
+        state.ocr.pageMetadata[pageNum] = {
+          pageNumber: pageNum,
+          status: 'unsupported',
+          error: err.userMessage,
+          uncertain: true
+        };
+        eventBus.emit('ocr:pageError', { pageNum, error: err });
+        state.ocr.activePage = null;
+        scheduleNext(0);
+        return;
+      }
+
+      const langConfig = resolution.traineddata;
+
+      // 3. Unified OCR cache check
       if (!forceRetry) {
-        const cached = await ocrCache.get(state.pdfName, pageNum, langConfig, cacheOpts);
-        if (cached && cached.text && cached.text.length >= 15) {
+        const cached = await ocrCache.get(docKey, pageNum, langConfig, state.pdfName);
+        if (cached && cached.text && cached.text.length >= 10) {
           state.ocr.completedPages.add(pageNum);
           state.ocr.pageMetadata[pageNum] = cached;
+          textExtractor.setOcrResult(pageNum, cached);
           if (this._attachOverlayFn) this._attachOverlayFn(pageNum, cached.text);
           eventBus.emit('ocr:pageComplete', { pageNum, metadata: cached });
           state.ocr.activePage = null;
-          setTimeout(() => this._processQueue(sessionId), 0);
+          scheduleNext(0);
           return;
-        }
-
-        if (this._extractNativePageTextFn) {
-          const native = await this._extractNativePageTextFn(pageNum, { skipOcrFallback: true });
-          if (native?.isUsable) {
-            state.ocr.completedPages.add(pageNum);
-            state.ocr.pageMetadata[pageNum] = {
-              pageNumber: pageNum,
-              status: 'native-text-usable',
-              languageConfig: 'native',
-              confidence: 100,
-              uncertain: false,
-              text: native.text
-            };
-            state.ocr.activePage = null;
-            setTimeout(() => this._processQueue(sessionId), 0);
-            return;
-          }
         }
       }
 
@@ -281,15 +337,17 @@ export class OcrManager {
 
       const detected = detectTextLanguage(ocrOutput.text, { level: 'page' });
       const metadata = {
+        documentId: docKey,
         pageNumber: pageNum,
         text: ocrOutput.text,
         usable: ocrOutput.usable,
-        languageConfig: ocrOutput.languageConfig,
+        languageConfig: ocrOutput.languageConfig || langConfig,
         detectedLanguage: detected.language,
         confidence: ocrOutput.confidence,
         uncertain: ocrOutput.uncertain || detected.uncertain,
         status: !ocrOutput.usable ? 'low-text' : ocrOutput.uncertain ? 'uncertain' : 'completed',
         preprocessed: ppResult.preprocessed,
+        scale: ocrScale,
         updatedAt: Date.now()
       };
 
@@ -297,10 +355,8 @@ export class OcrManager {
       state.ocr.completedPages.add(pageNum);
 
       if (ocrOutput.usable) {
-        await ocrCache.set(state.pdfName, pageNum, langConfig, metadata, {
-          preprocessed: ppResult.preprocessed,
-          scale: ocrScale
-        });
+        await ocrCache.set(docKey, pageNum, langConfig, metadata);
+        textExtractor.setOcrResult(pageNum, metadata, detected);
         if (this._attachOverlayFn) this._attachOverlayFn(pageNum, ocrOutput.text);
       }
 
@@ -332,7 +388,7 @@ export class OcrManager {
       state.ocr.activePage = null;
     }
 
-    setTimeout(() => this._processQueue(sessionId), 40);
+    scheduleNext(40);
   }
 
   async terminate() {

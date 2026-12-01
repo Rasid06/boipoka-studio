@@ -33,8 +33,8 @@ class PageManager {
   onPageChanged(pageNum) {
     const state = stateManager.getState();
     state.currentPage = pageNum;
-    if (state.pdfName) {
-      database.saveReadingProgress(state.pdfName, pageNum).catch(() => {});
+    if (state.documentId) {
+      database.saveReadingProgress(state.documentId, pageNum, state.pdfName).catch(() => {});
     }
     pdfRenderer.evictDistantCanvases(pageNum);
     textExtractor.evictFarPages(pageNum);
@@ -51,8 +51,9 @@ class PageManager {
       ? window.requestIdleCallback
       : (cb) => setTimeout(cb, 260);
     runIdle(() => {
-      if (stateManager.getState().pdfDoc) {
-        textExtractor.extractPage(state.pdfDoc, state.pdfName, nextPage).catch(() => {});
+      const latest = stateManager.getState();
+      if (latest.pdfDoc) {
+        textExtractor.extractPage(latest.pdfDoc, latest.documentId || latest.pdfName, nextPage).catch(() => {});
       }
     });
   }
@@ -78,8 +79,8 @@ class PageManager {
     if (!state.pdfDoc || !pdfRenderer.viewportEl) return;
     const firstPage = await state.pdfDoc.getPage(1);
     const unscaled = firstPage.getViewport({ scale: 1 });
-    const pad = window.innerWidth < 640 ? 16 : 64;
-    const availableWidth = Math.max(260, (pdfRenderer.viewportEl.clientWidth || window.innerWidth) - pad);
+    const pad = window.innerWidth < 640 ? 24 : 72;
+    const availableWidth = Math.max(240, (pdfRenderer.viewportEl.clientWidth || window.innerWidth) - pad);
     this.setZoom(availableWidth / unscaled.width);
   }
 }

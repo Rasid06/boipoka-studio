@@ -2,29 +2,229 @@
  * BoiPoka Studio v7 — PDF Document Lifecycle, Sample Book Generator & Auto Language Detection
  */
 
-import { LANGUAGE_CODES } from '../config/constants.js';
-import { classifyPdfError, errorHandler } from '../core/errorHandler.js';
+import { jsPDF } from 'jspdf';
+import {
+  LANGUAGE_CODES,
+  PDF_HARD_MAX_DESKTOP_MB,
+  PDF_HARD_MAX_MOBILE_MB,
+  PDF_SOFT_WARNING_BYTES,
+  PDF_SOFT_WARNING_MB
+} from '../config/constants.js';
+import { AppError, ERROR_CATEGORIES, classifyPdfError, errorHandler } from '../core/errorHandler.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { detectTextLanguage, summarizeDocumentLanguages } from '../language/languageDetector.js';
 import { ocrManager } from '../ocr/ocrManager.js';
 import { database } from '../storage/database.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
-import { hashString } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
 import { pageManager } from './pageManager.js';
 import { pdfRenderer } from './pdfRenderer.js';
 import { textExtractor } from './textExtractor.js';
 
+const PDF_MAGIC_BYTES = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+
+export function hasPdfMagicHeader(bytesOrBuffer) {
+  const bytes = bytesOrBuffer instanceof Uint8Array ? bytesOrBuffer : new Uint8Array(bytesOrBuffer);
+  const limit = Math.min(bytes.byteLength, 1024);
+  for (let i = 0; i <= limit - PDF_MAGIC_BYTES.length; i++) {
+    let matched = true;
+    for (let j = 0; j < PDF_MAGIC_BYTES.length; j++) {
+      if (bytes[i + j] !== PDF_MAGIC_BYTES[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+/**
+ * Compute stable content SHA-256 hex digest without duplicating the ArrayBuffer in memory.
+ */
+export async function computePdfSha256(bytesOrBuffer) {
+  const view = bytesOrBuffer instanceof Uint8Array ? bytesOrBuffer : new Uint8Array(bytesOrBuffer);
+  if (globalThis.crypto?.subtle?.digest) {
+    const hashBuf = await globalThis.crypto.subtle.digest('SHA-256', view);
+    return Array.from(new Uint8Array(hashBuf), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  throw new AppError({
+    category: ERROR_CATEGORIES.PDF_INVALID,
+    code: 'WEBCRYPTO_UNAVAILABLE',
+    message: 'Web Crypto SHA-256 digest API is required to identify PDF files.',
+    userMessage: 'Your browser environment does not support SHA-256 hashing.'
+  });
+}
+
+export function getPdfUploadLimits(deviceProfile = stateManager.getState().deviceProfile) {
+  const isHighDesktop = deviceProfile?.tier === 'high' && !deviceProfile?.isMobile;
+  const hardMaxMb = isHighDesktop ? PDF_HARD_MAX_DESKTOP_MB : PDF_HARD_MAX_MOBILE_MB;
+  return {
+    softWarnMb: PDF_SOFT_WARNING_MB,
+    softWarnBytes: PDF_SOFT_WARNING_BYTES,
+    hardMaxMb,
+    hardMaxBytes: hardMaxMb * 1024 * 1024
+  };
+}
+
+export function validatePdfBuffer(bytesOrBuffer, { maxBytes = null } = {}) {
+  const hardMax = maxBytes ?? getPdfUploadLimits().hardMaxBytes;
+  const bytes = bytesOrBuffer instanceof Uint8Array ? bytesOrBuffer : new Uint8Array(bytesOrBuffer || 0);
+  if (!bytes || bytes.byteLength === 0) {
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_EMPTY',
+      message: 'PDF file is empty (0 bytes).',
+      userMessage: 'This file is empty (0 bytes) and cannot be opened.',
+      fixHint: 'Choose a valid, non-empty .pdf file.',
+      retryable: false
+    });
+  }
+  if (bytes.byteLength > hardMax) {
+    const limitMb = Math.round((hardMax / (1024 * 1024)) * 10) / 10;
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_TOO_LARGE',
+      message: `PDF file exceeds maximum device limit of ${limitMb} MB.`,
+      userMessage: `PDF exceeds the ${limitMb} MB hard size limit for this device.`,
+      fixHint: `Compress or split the PDF below ${limitMb} MB and try again.`,
+      retryable: false
+    });
+  }
+  if (!hasPdfMagicHeader(bytes)) {
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_INVALID_HEADER',
+      message: 'File is missing the %PDF- magic header signature.',
+      userMessage: 'This file is not a valid PDF document (invalid %PDF- signature).',
+      fixHint: 'Ensure the file is a genuine PDF and not renamed from another format.',
+      retryable: false
+    });
+  }
+  return bytes;
+}
+
+export async function validatePdfFile(file, options = {}) {
+  if (!file) {
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_MISSING',
+      message: 'No file selected.',
+      userMessage: 'Please select a PDF file to open.',
+      retryable: false
+    });
+  }
+
+  const limits = getPdfUploadLimits(options.deviceProfile);
+  const hardMax = options.maxBytes ?? limits.hardMaxBytes;
+  const softWarnBytes = options.softWarnBytes ?? limits.softWarnBytes;
+
+  const size = Number(file.size ?? 0);
+  if (size === 0) {
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_EMPTY',
+      message: 'Selected PDF file is empty (0 bytes).',
+      userMessage: 'This PDF file is empty (0 bytes) and cannot be opened.',
+      fixHint: 'Choose a non-empty .pdf file.',
+      retryable: false
+    });
+  }
+
+  if (size > hardMax) {
+    const limitMb = Math.round((hardMax / (1024 * 1024)) * 10) / 10;
+    const fileMb = (size / (1024 * 1024)).toFixed(1);
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_TOO_LARGE',
+      message: `PDF size (${fileMb} MB) exceeds maximum allowed (${limitMb} MB).`,
+      userMessage: `This PDF (${fileMb} MB) exceeds the ${limitMb} MB hard upload limit for this device.`,
+      fixHint: `Choose a PDF up to ${limitMb} MB.`,
+      retryable: false
+    });
+  }
+
+  const fileName = String(file.name || '');
+  const mime = String(file.type || '').toLowerCase();
+  const hasPdfExt = /\.pdf$/i.test(fileName);
+  const mimeAllowed = !mime || mime === 'application/pdf' || mime === 'application/x-pdf' || mime === 'application/octet-stream';
+  if (!mimeAllowed && !hasPdfExt) {
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_INVALID_MIME',
+      message: `Unsupported file type "${mime || fileName}".`,
+      userMessage: 'Only PDF documents (.pdf) are supported.',
+      fixHint: `Select a .pdf file up to ${limits.hardMaxMb} MB.`,
+      retryable: false
+    });
+  }
+
+  // Inspect only the first 1024 bytes BEFORE allocating full file buffer
+  const headerSlice = typeof file.slice === 'function' ? file.slice(0, Math.min(1024, size)) : file;
+  const headerBuf = await headerSlice.arrayBuffer();
+  if (!hasPdfMagicHeader(headerBuf)) {
+    throw new AppError({
+      category: ERROR_CATEGORIES.PDF_INVALID,
+      code: 'PDF_INVALID_HEADER',
+      message: 'File header does not start with %PDF- signature.',
+      userMessage: 'This file is not a valid PDF (missing %PDF- header).',
+      fixHint: 'Verify that the file is a real PDF document.',
+      retryable: false
+    });
+  }
+
+  // Soft confirmation warning above 50 MB
+  if (size > softWarnBytes) {
+    const promptMsg = 'Large PDF — may be slow on low-memory devices. Continue?';
+    const confirmFn =
+      typeof options.onLargeFileConfirm === 'function'
+        ? options.onLargeFileConfirm
+        : typeof globalThis.confirm === 'function'
+          ? (msg) => globalThis.confirm(msg)
+          : () => true;
+    const accepted = await confirmFn(promptMsg, { sizeBytes: size, softWarnBytes, hardMax });
+    if (!accepted) {
+      return { ok: false, cancelled: true, softWarningShown: true };
+    }
+    return { ok: true, cancelled: false, softWarningShown: true };
+  }
+
+  return { ok: true, cancelled: false, softWarningShown: false };
+}
+
+let _cachedPdfJs = null;
+
+export async function ensurePdfJsLoaded() {
+  if (_cachedPdfJs) return _cachedPdfJs;
+  if (typeof globalThis !== 'undefined' && globalThis.pdfjsLib?.getDocument) {
+    _cachedPdfJs = globalThis.pdfjsLib;
+    if (_cachedPdfJs.GlobalWorkerOptions) {
+      _cachedPdfJs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
+    }
+    return _cachedPdfJs;
+  }
+  const mod = await import('pdfjs-dist/build/pdf.js');
+  const lib = mod?.getDocument ? mod : mod?.default || mod;
+  if (lib?.GlobalWorkerOptions) {
+    lib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
+  }
+  if (typeof globalThis !== 'undefined') {
+    globalThis.pdfjsLib = lib;
+  }
+  _cachedPdfJs = lib;
+  return lib;
+}
+
 export function initPdfWorker() {
-  if (typeof pdfjsLib !== 'undefined') {
-    pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  if (typeof globalThis !== 'undefined' && globalThis.pdfjsLib?.GlobalWorkerOptions) {
+    globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
+  } else if (typeof window !== 'undefined') {
+    ensurePdfJsLoaded().catch(() => {});
   }
 }
 
 export function generateSampleLiteraryPdf() {
-  const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const marginX = 56;
   const maxWidth = 483;
@@ -141,14 +341,43 @@ export function generateSampleLiteraryPdf() {
 }
 
 export class PdfManager {
-  async loadFromArrayBuffer(arrayBuffer, fileName) {
+  async loadFromFile(file, options = {}) {
+    const hardMax = options.maxBytes ?? getPdfUploadLimits(options.deviceProfile).hardMaxBytes;
+    try {
+      const check = await validatePdfFile(file, { ...options, maxBytes: hardMax });
+      if (check?.cancelled) {
+        eventBus.emit('toast', 'Cancelled loading large PDF.');
+        return null;
+      }
+      if (check?.softWarningShown) {
+        eventBus.emit('toast', { message: 'Large PDF — loading with single-buffer memory mode...', type: 'warning' });
+      }
+      const buffer = await file.arrayBuffer();
+      return await this.loadFromArrayBuffer(buffer, file.name, { ...options, maxBytes: hardMax });
+    } catch (err) {
+      perfMonitor.recordError();
+      const appErr = err instanceof AppError ? err : errorHandler.record(classifyPdfError(err), 'pdf:validate');
+      if (err instanceof AppError) errorHandler.record(err, 'pdf:validate');
+      eventBus.emit('pdf:error', appErr);
+      eventBus.emit('toast', { message: appErr.userMessage, type: 'error' });
+      return null;
+    }
+  }
+
+  async loadFromArrayBuffer(arrayBuffer, fileName, options = {}) {
     const state = stateManager.getState();
     const openStartTs = performance.now();
+    const maxBytes = options.maxBytes ?? getPdfUploadLimits(state.deviceProfile).hardMaxBytes;
 
     try {
+      const bytes = validatePdfBuffer(arrayBuffer, { maxBytes });
+      const byteLength = bytes.byteLength;
+      const contentHash = await computePdfSha256(bytes);
+
       audioPlayer.stop();
       ocrManager.cancel(true);
       pdfRenderer.cancelAllTasks();
+      pdfRenderer.clearOverlays();
 
       if (state.pdfDoc) {
         try {
@@ -161,7 +390,7 @@ export class PdfManager {
 
       textExtractor.clear();
       state.pdfName = fileName || 'Document.pdf';
-      state.documentId = hashString(`${state.pdfName}|${arrayBuffer.byteLength}`);
+      state.documentId = contentHash;
       state.ocr.completedPages = new Set();
       state.ocr.pageMetadata = {};
       state.lastPageAiRenderedPage = null;
@@ -175,11 +404,12 @@ export class PdfManager {
       };
       eventBus.emit('language:updated', state.detectedDocLanguage);
 
-      if (typeof pdfjsLib === 'undefined') {
-        throw new Error('PDF.js library failed to load.');
+      const pdfjs = await ensurePdfJsLoaded();
+      if (!pdfjs?.getDocument) {
+        throw new Error('PDF.js library failed to initialize.');
       }
 
-      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+      const loadingTask = pdfjs.getDocument({ data: bytes });
       state.pdfDoc = await loadingTask.promise;
       state.totalPages = state.pdfDoc.numPages;
 
@@ -189,6 +419,7 @@ export class PdfManager {
       // Fit scale on narrower screens
       const firstPage = await state.pdfDoc.getPage(1);
       const unscaledViewport = firstPage.getViewport({ scale: 1 });
+      if (typeof firstPage.cleanup === 'function') firstPage.cleanup();
       const viewportWidth = pdfRenderer.viewportEl?.clientWidth || window.innerWidth;
       if (viewportWidth < 900) {
         const pad = viewportWidth < 640 ? 16 : 48;
@@ -196,10 +427,10 @@ export class PdfManager {
         state.scale = Math.max(0.35, Math.min(2.2, Math.round(fitScale * 100) / 100));
       }
 
-      const savedPage = await database.getReadingProgress(state.pdfName);
+      const savedPage = await database.resolveLegacyReadingProgress(state.documentId, state.pdfName, byteLength);
       state.currentPage = Math.max(1, Math.min(state.totalPages, savedPage));
 
-      // Load document glossary & bookmarks
+      // Load document glossary & bookmarks keyed strictly by SHA-256 documentId
       const [glossary, bookmarks, highlights, notes] = await Promise.all([
         database.getGlossaryEntries(state.documentId),
         database.getBookmarks(state.documentId),
@@ -213,9 +444,10 @@ export class PdfManager {
 
       await database.savePdfMetadata(state.documentId, {
         documentId: state.documentId,
+        hashType: 'sha256',
         fileName: state.pdfName,
         totalPages: state.totalPages,
-        byteLength: arrayBuffer.byteLength,
+        byteLength,
         lastOpenedAt: Date.now()
       });
 
@@ -240,11 +472,14 @@ export class PdfManager {
 
       // Run non-blocking automatic language detection on representative sample pages
       this.detectDocumentLanguage().catch(() => {});
+      return state.documentId;
     } catch (err) {
       perfMonitor.recordError();
-      const appErr = errorHandler.record(classifyPdfError(err), 'pdf:load');
+      const appErr = err instanceof AppError ? err : classifyPdfError(err);
+      errorHandler.record(appErr, 'pdf:load');
       eventBus.emit('pdf:error', appErr);
-      eventBus.emit('toast', appErr.userMessage);
+      eventBus.emit('toast', { message: appErr.userMessage, type: 'error' });
+      return null;
     }
   }
 
@@ -264,7 +499,7 @@ export class PdfManager {
     let scannedCount = 0;
 
     for (const pageNum of sampleSet) {
-      const extracted = await textExtractor.extractPage(state.pdfDoc, state.pdfName, pageNum);
+      const extracted = await textExtractor.extractPage(state.pdfDoc, state.documentId || state.pdfName, pageNum);
       if (extracted.isUsable && extracted.detection) {
         detections.push({ pageNum, detection: extracted.detection });
       } else {

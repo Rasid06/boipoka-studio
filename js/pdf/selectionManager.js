@@ -8,6 +8,63 @@ import { stateManager } from '../core/stateManager.js';
 import { normalizeWordToken } from '../utils/helpers.js';
 
 const WORD_CHAR_RE = /[\p{L}\p{M}'-]/u;
+const CJK_CHAR_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\u31F0-\u31FF]/;
+const KANA_RE = /[\u3040-\u30FF\u31F0-\u31FF]/;
+
+/**
+ * Extract a single word token at a given character offset, using Intl.Segmenter
+ * for CJK/Japanese text so tapping does not select an entire clause.
+ */
+export function extractWordAroundOffset(text, rawOffset = 0, langHint = null) {
+  const str = String(text || '');
+  if (!str.trim()) return null;
+
+  let offset = Math.max(0, Math.min(Number(rawOffset) || 0, Math.max(0, str.length - 1)));
+
+  if (CJK_CHAR_RE.test(str[offset]) || (offset > 0 && CJK_CHAR_RE.test(str[offset - 1]) && !WORD_CHAR_RE.test(str[offset]))) {
+    if (!CJK_CHAR_RE.test(str[offset]) && offset > 0) offset -= 1;
+    const isJa = langHint === 'ja' || KANA_RE.test(str);
+    const segLang = isJa ? 'ja' : 'zh';
+
+    if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+      try {
+        const segmenter = new Intl.Segmenter(segLang, { granularity: 'word' });
+        for (const seg of segmenter.segment(str)) {
+          const segStart = seg.index;
+          const segEnd = segStart + seg.segment.length;
+          if (offset >= segStart && offset < segEnd) {
+            if (!seg.isWordLike && !CJK_CHAR_RE.test(seg.segment)) return null;
+            const cleaned = normalizeWordToken(seg.segment) || seg.segment.trim();
+            if (!cleaned) return null;
+            return { word: cleaned, start: segStart, end: segEnd, isCjk: true };
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
+    // Minimal safe fallback when Intl.Segmenter is unavailable
+    const ch = str[offset];
+    if (!ch || !CJK_CHAR_RE.test(ch)) return null;
+    return { word: ch, start: offset, end: offset + 1, isCjk: true };
+  }
+
+  let start = offset;
+  let end = start;
+  if (!WORD_CHAR_RE.test(str[start]) && start > 0 && WORD_CHAR_RE.test(str[start - 1])) {
+    start -= 1;
+    end = start;
+  }
+  if (!WORD_CHAR_RE.test(str[start])) return null;
+
+  while (start > 0 && WORD_CHAR_RE.test(str[start - 1])) start -= 1;
+  while (end < str.length && WORD_CHAR_RE.test(str[end])) end += 1;
+
+  const word = normalizeWordToken(str.slice(start, end));
+  if (!word || word.length < 2) return null;
+  return { word, start, end, isCjk: false };
+}
 
 export class SelectionManager {
   constructor() {
@@ -93,22 +150,14 @@ export class SelectionManager {
     }
 
     const str = textNode.textContent || '';
-    if (!str.trim()) return null;
-
-    let start = Math.min(offset, Math.max(0, str.length - 1));
-    let end = start;
-
-    if (!WORD_CHAR_RE.test(str[start]) && start > 0 && WORD_CHAR_RE.test(str[start - 1])) {
-      start--;
-      end = start;
-    }
-    if (!WORD_CHAR_RE.test(str[start])) return null;
-
-    while (start > 0 && WORD_CHAR_RE.test(str[start - 1])) start--;
-    while (end < str.length && WORD_CHAR_RE.test(str[end])) end++;
-
-    const word = normalizeWordToken(str.slice(start, end));
-    if (!word || word.length < 2) return null;
+    const state = stateManager.getState();
+    const langHint =
+      state.sourceLanguage !== 'auto'
+        ? state.sourceLanguage
+        : state.detectedDocLanguage?.perPage?.[state.currentPage]?.language || state.detectedDocLanguage?.language;
+    const hitToken = extractWordAroundOffset(str, offset, langHint);
+    if (!hitToken) return null;
+    const { word, start, end } = hitToken;
 
     let rect = parentEl.getBoundingClientRect();
     try {

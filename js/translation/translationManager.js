@@ -19,6 +19,7 @@ import { glossaryManager } from '../quality/glossaryManager.js';
 import { qualityController } from '../quality/qualityController.js';
 import { isSingleWordSelection, normalizeWordToken } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
+import { chunkTextBySentences } from './chunkManager.js';
 import { buildTranslationContext } from './contextBuilder.js';
 import { buildPageAiCacheKey, buildTranslationCacheKey, translationCache } from './translationCache.js';
 import {
@@ -65,8 +66,9 @@ export class TranslationManager {
   }
 
   /**
-   * Called whenever user selects a new Target Language (Defect 3.7 fix):
-   * Cancels stale requests and refreshes active visible lookup / Page AI result cleanly.
+   * Called whenever user selects a new Target Language:
+   * Cancels stale requests and ONLY refreshes lookup when tooltip is actively open,
+   * and ONLY refreshes Page AI when the Page AI tab is active with displayed output.
    */
   async onTargetLanguageChanged(newTargetTag) {
     requestManager.abortScope('lookup');
@@ -79,8 +81,14 @@ export class TranslationManager {
     const lastReq = state.lastLookupRequest;
     const activeLocked = state.currentLookup?.qcRecord?.locked || state.currentLookup?.qcRecord?.approved;
 
-    // Do not overwrite user-approved or locked translation automatically; otherwise refresh active lookup
-    if (lastReq?.rawText && !activeLocked) {
+    const hasDom = typeof document !== 'undefined';
+    const tooltipEl = hasDom ? document.getElementById('floatingTooltip') : null;
+    const isTooltipVisible = tooltipEl
+      ? !tooltipEl.classList.contains('hidden')
+      : Boolean(state.ui?.tooltipVisible);
+
+    // Never pop up a dismissed tooltip or burn API quota when tooltip is closed
+    if (isTooltipVisible && lastReq?.rawText && !activeLocked) {
       await this.lookup(lastReq.rawText, {
         contextSentence: lastReq.contextSentence,
         rect: state.lastSelectionRect,
@@ -89,8 +97,16 @@ export class TranslationManager {
       });
     }
 
-    // Refresh Page AI if a page result was currently displayed
-    if (state.pdfDoc && state.lastPageAiRenderedPage && state.pageAiActiveAction) {
+    const pageAiPanel = hasDom ? document.getElementById('tabPanelPageAi') : null;
+    const pageAiOut = hasDom ? document.getElementById('pageAiOutputContainer') : null;
+    const isPageAiActive = pageAiPanel
+      ? !pageAiPanel.classList.contains('hidden')
+      : state.ui?.activeTab === 'pageai';
+    const hasDisplayedPageAi = pageAiOut
+      ? !pageAiOut.classList.contains('hidden')
+      : Boolean(state.lastPageAiRenderedPage && (state.lastPageAiPlainText || state.lastRenderedPageVocab?.length || state.lastRenderedSummaryMeta));
+
+    if (isPageAiActive && hasDisplayedPageAi && state.pdfDoc && state.lastPageAiRenderedPage && state.pageAiActiveAction) {
       await this.runPageAi(state.pageAiActiveAction, state.lastPageAiRenderedPage);
     }
   }
@@ -357,14 +373,23 @@ export class TranslationManager {
           if (!instantTranslated) {
             instantTranslated = await fetchFreeCloudTranslation(lookupText, effectiveSourceLang, targetLanguage);
           }
+          if (!instantTranslated) {
+            throw new AppError({
+              category: ERROR_CATEGORIES.NETWORK_ERROR,
+              code: 'INSTANT_TRANSLATION_UNAVAILABLE',
+              message: 'Instant translation service did not return a translation.',
+              userMessage: 'Translation unavailable right now (check connection or switch to Book-Grade AI).',
+              fixHint: 'Check internet connectivity or switch to Book-Grade AI mode.'
+            });
+          }
           const elapsed = performance.now() - startTs;
           perfMonitor.recordTranslation(elapsed);
 
           return {
             english: lookupText,
             sourceText: lookupText,
-            bangla: instantTranslated || 'Translation unavailable (check connection or switch to Book-Grade AI)',
-            translatedText: instantTranslated || 'Translation unavailable',
+            bangla: instantTranslated,
+            translatedText: instantTranslated,
             coreMeanings: '',
             nuance: '',
             contextSentence,
@@ -480,7 +505,7 @@ export class TranslationManager {
     eventBus.emit('pageAi:loading', { action, pageNum, targetLanguage, forceInstant });
 
     try {
-      const extracted = await textExtractor.extractPage(state.pdfDoc, state.pdfName, pageNum, {
+      const extracted = await textExtractor.extractPage(state.pdfDoc, state.documentId || state.pdfName, pageNum, {
         ocrLangConfig: state.ocr.languageConfig || 'auto'
       });
 
@@ -528,20 +553,20 @@ export class TranslationManager {
         perfMonitor.recordCacheHit();
       } else {
         perfMonitor.recordCacheMiss();
-        const clippedText = extracted.text.slice(0, 6500);
+        const fullText = String(extracted.text || '').trim();
         const startTs = performance.now();
 
         if (action === 'translate' && isSameSourceAndTarget(pageSourceLang, targetLanguage)) {
           data = {
             title: `Page ${pageNum} (${getLanguageDisplayName(pageSourceLang)})`,
-            paragraphs: clippedText.split(/\n{2,}/).filter(Boolean),
+            paragraphs: fullText.split(/\n{2,}/).filter(Boolean),
             sameLanguageNotice: true
           };
         } else if (forceInstant) {
-          data = await this._buildInstantFallbackPageAi(action, pageNum, clippedText, pageSourceLang, targetLanguage, depth);
+          data = await this._buildInstantFallbackPageAi(action, pageNum, fullText, pageSourceLang, targetLanguage, depth);
         } else if (action === 'translate') {
           const guidance = buildProfileInstructions(state.translationProfile, state.literaryStyle, targetLanguage);
-          const glossaryMatches = glossaryManager.findMatchingTerms(clippedText, {
+          const glossaryMatches = glossaryManager.findMatchingTerms(fullText, {
             sourceLanguage: pageSourceLang,
             targetLanguage,
             documentId: state.documentId
@@ -550,56 +575,75 @@ export class TranslationManager {
             ? `\nApproved Glossary:\n${glossaryMatches.map((g) => `- "${g.sourceTerm}" => "${g.targetTerm}"`).join('\n')}`
             : '';
 
-          if (clippedText.length > 2600) {
-            const splitIdx = clippedText.indexOf('. ', Math.floor(clippedText.length / 2));
-            const part1 = splitIdx > 400 ? clippedText.slice(0, splitIdx + 1) : clippedText.slice(0, 2600);
-            const part2 = splitIdx > 400 ? clippedText.slice(splitIdx + 2) : clippedText.slice(2600);
+          const chunks = chunkTextBySentences(fullText, 2400);
+          if (chunks.length > 1) {
+            eventBus.emit('toast', `Long page (${fullText.length.toLocaleString()} chars) split into ${chunks.length} sentence chunks for full translation.`);
+            let title = '';
+            const allParagraphs = [];
 
-            const res1 = await aiProvider.generateStructured({
-              systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. ${guidance}${glossNote}`,
-              userPrompt: `Translate this first half into natural ${tgtName} paragraphs. Return JSON with "title" and "paragraphs" (string array):\n\n${part1}`,
-              responseSchema: {
-                type: 'OBJECT',
-                properties: {
-                  title: { type: 'STRING' },
-                  paragraphs: { type: 'ARRAY', items: { type: 'STRING' } }
-                },
-                required: ['paragraphs']
-              },
-              signal: ctrl.signal
-            });
+            for (let idx = 0; idx < chunks.length; idx++) {
+              const part = chunks[idx];
+              const isFirst = idx === 0;
+              const resPart = await aiProvider.generateStructured({
+                systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. ${guidance}${glossNote}`,
+                userPrompt: isFirst
+                  ? `Translate chunk 1 of ${chunks.length} into natural, flowing ${tgtName} paragraphs. Return JSON with "title" (heading in ${tgtName}) and "paragraphs" (string array):\n\n${part}`
+                  : `Continue translating chunk ${idx + 1} of ${chunks.length} seamlessly into ${tgtName} paragraphs. Return JSON with "paragraphs" (string array):\n\n${part}`,
+                responseSchema: isFirst
+                  ? {
+                      type: 'OBJECT',
+                      properties: {
+                        title: { type: 'STRING' },
+                        paragraphs: { type: 'ARRAY', items: { type: 'STRING' } }
+                      },
+                      required: ['paragraphs']
+                    }
+                  : {
+                      type: 'OBJECT',
+                      properties: { paragraphs: { type: 'ARRAY', items: { type: 'STRING' } } },
+                      required: ['paragraphs']
+                    },
+                signal: ctrl.signal
+              });
 
-            if (reqSeq !== this._pageAiSeq) return null;
-            eventBus.emit('pageAi:result', {
-              action,
-              pageNum,
-              sourceLanguage: pageSourceLang,
-              targetLanguage,
-              data: {
-                title: res1.data?.title || '',
-                paragraphs: [...(res1.data?.paragraphs || []), `⏳ Translating remainder into ${tgtName}...`]
+              if (reqSeq !== this._pageAiSeq) return null;
+              if (isFirst && resPart.data?.title) title = resPart.data.title;
+              const partParas = resPart.data?.paragraphs || [];
+              if (!partParas.length) {
+                throw new AppError({
+                  category: ERROR_CATEGORIES.API_ERROR,
+                  code: 'EMPTY_TRANSLATION_CHUNK',
+                  message: `AI returned empty translation for chunk ${idx + 1}.`,
+                  userMessage: 'Translation output was empty for part of the page. Please retry.'
+                });
               }
-            });
+              allParagraphs.push(...partParas);
 
-            const res2 = await aiProvider.generateStructured({
-              systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. ${guidance}${glossNote}`,
-              userPrompt: `Continue translating this second half seamlessly into ${tgtName} paragraphs. Return JSON with "paragraphs" (string array):\n\n${part2}`,
-              responseSchema: {
-                type: 'OBJECT',
-                properties: { paragraphs: { type: 'ARRAY', items: { type: 'STRING' } } },
-                required: ['paragraphs']
-              },
-              signal: ctrl.signal
-            });
+              if (idx < chunks.length - 1) {
+                eventBus.emit('pageAi:result', {
+                  action,
+                  pageNum,
+                  sourceLanguage: pageSourceLang,
+                  targetLanguage,
+                  data: {
+                    title,
+                    chunkProgress: { current: idx + 1, total: chunks.length },
+                    paragraphs: [...allParagraphs, `⏳ Translating chunk ${idx + 2}/${chunks.length} into ${tgtName}...`]
+                  }
+                });
+              }
+            }
 
             data = {
-              title: res1.data?.title || '',
-              paragraphs: [...(res1.data?.paragraphs || []), ...(res2.data?.paragraphs || [])]
+              title,
+              chunkCount: chunks.length,
+              paragraphs: allParagraphs
             };
           } else {
+            const singleText = chunks[0] || fullText;
             const res = await aiProvider.generateStructured({
               systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. ${guidance}${glossNote}`,
-              userPrompt: `Translate this book page into natural, flowing ${tgtName} paragraphs. Return JSON with "title" (heading in ${tgtName}) and "paragraphs" (array of strings):\n\n${clippedText}`,
+              userPrompt: `Translate this book page into natural, flowing ${tgtName} paragraphs. Return JSON with "title" (heading in ${tgtName}) and "paragraphs" (array of strings):\n\n${singleText}`,
               responseSchema: {
                 type: 'OBJECT',
                 properties: {
@@ -613,9 +657,14 @@ export class TranslationManager {
             data = res.data;
           }
         } else if (action === 'vocab') {
+          const vocabChunks = chunkTextBySentences(fullText, 8500);
+          const vocabSample = vocabChunks[0] || fullText;
+          if (vocabChunks.length > 1) {
+            eventBus.emit('toast', `Long page (${fullText.length.toLocaleString()} chars): extracting key vocabulary from primary section.`);
+          }
           const res = await aiProvider.generateStructured({
             systemInstruction: `Extract 6 to 8 challenging or expressive vocabulary terms from the page with accurate contextual meanings in ${tgtName} [${targetLanguage}].`,
-            userPrompt: `Extract 6-8 key words/idioms from this page. Return JSON with "words": array of { "word", "pos", "meaning", "note" } where "meaning" and "note" are in ${tgtName}.\n\n${clippedText}`,
+            userPrompt: `Extract 6-8 key words/idioms from this page. Return JSON with "words": array of { "word", "pos", "meaning", "note" } where "meaning" and "note" are in ${tgtName}.\n\n${vocabSample}`,
             responseSchema: {
               type: 'OBJECT',
               properties: {
@@ -640,6 +689,11 @@ export class TranslationManager {
           data = res.data;
         } else {
           const isDetailed = depth === 'detailed';
+          const summaryChunks = chunkTextBySentences(fullText, 8500);
+          const summarySample = summaryChunks[0] || fullText;
+          if (summaryChunks.length > 1) {
+            eventBus.emit('toast', `Long page (${fullText.length.toLocaleString()} chars): summarizing opening ${summarySample.length.toLocaleString()} chars.`);
+          }
           const res = await aiProvider.generateStructured({
             systemInstruction: `Create a ${isDetailed ? 'detailed' : 'concise'} single-page summary in natural ${tgtName} [${targetLanguage}].`,
             userPrompt: `Summarize this single page in ${tgtName}. Return JSON with:
@@ -651,7 +705,7 @@ export class TranslationManager {
 - "keyConcepts": 3-5 short topic tags
 
 Page text:
-${clippedText}`,
+${summarySample}`,
             responseSchema: {
               type: 'OBJECT',
               properties: {
@@ -685,26 +739,27 @@ ${clippedText}`,
     }
   }
 
-  async _buildInstantFallbackPageAi(action, pageNum, clippedText, sourceLang, targetLang, depth) {
-    const sentences = clippedText.split(/(?<=[।.!?؟。！？])\s*/).map((s) => s.trim()).filter((s) => s.length > 15);
+  async _buildInstantFallbackPageAi(action, pageNum, fullText, sourceLang, targetLang, depth) {
+    const chunks = chunkTextBySentences(fullText, 380);
+    const sentences = chunks.length ? chunks : [fullText.slice(0, 380)];
 
     if (action === 'translate') {
-      const chunks = [];
-      let buf = '';
-      for (const s of sentences) {
-        if (`${buf} ${s}`.length > 360) {
-          if (buf) chunks.push(buf.trim());
-          buf = s;
-        } else {
-          buf = buf ? `${buf} ${s}` : s;
-        }
+      const limited = sentences.slice(0, 8);
+      if (sentences.length > limited.length) {
+        eventBus.emit('toast', 'Instant mode translated opening sections; switch to Book-Grade AI for full long-page translation.');
       }
-      if (buf) chunks.push(buf.trim());
-      const limited = (chunks.length ? chunks : [clippedText.slice(0, 450)]).slice(0, 6);
       const paragraphs = [];
       for (const ch of limited) {
         const tr = await fetchFreeCloudTranslation(ch, sourceLang, targetLang);
-        paragraphs.push(tr || ch);
+        if (tr) paragraphs.push(tr);
+      }
+      if (paragraphs.length === 0) {
+        throw new AppError({
+          category: ERROR_CATEGORIES.NETWORK_ERROR,
+          code: 'INSTANT_PAGE_TRANSLATION_UNAVAILABLE',
+          message: 'Instant page translation service returned no translated paragraphs.',
+          userMessage: 'Instant translation unavailable right now. Check connection or switch to Book-Grade AI.'
+        });
       }
       return {
         title: `Page ${pageNum} — Instant Translation`,
@@ -717,7 +772,7 @@ ${clippedText}`,
       const dict = targetLang === LANGUAGE_CODES.BN ? OFFLINE_E2B_DICT : OFFLINE_B2E_DICT;
       const words = [];
       const seen = new Set();
-      const tokens = clippedText.match(/[\p{L}]{5,}/gu) || [];
+      const tokens = fullText.match(/[\p{L}]{4,}/gu) || [];
 
       for (const t of tokens) {
         const key = targetLang === LANGUAGE_CODES.BN ? t.toLowerCase() : t;
@@ -731,30 +786,46 @@ ${clippedText}`,
             meaning: hit.bn || hit.en,
             note: hit.def
           });
-        } else if (words.length < 5 && t.length >= 6) {
+        } else if (words.length < 5 && t.length >= 5) {
           const tr = await fetchFreeCloudTranslation(t, sourceLang, targetLang);
-          words.push({ word: t, pos: 'word', meaning: tr || t, note: 'Extracted key term' });
+          if (tr) words.push({ word: t, pos: 'word', meaning: tr, note: 'Extracted key term' });
         }
         if (words.length >= 7) break;
+      }
+      if (words.length === 0) {
+        throw new AppError({
+          category: ERROR_CATEGORIES.NETWORK_ERROR,
+          code: 'INSTANT_VOCAB_UNAVAILABLE',
+          message: 'Unable to translate vocabulary items in Instant mode.',
+          userMessage: 'Instant vocabulary lookup unavailable right now. Switch to Book-Grade AI or check internet.'
+        });
       }
       return { words, isFallback: true };
     }
 
     const pickCount = depth === 'detailed' ? 5 : 3;
     const picked = sentences.slice(0, pickCount);
-    const overview = await fetchFreeCloudTranslation(picked.slice(0, 2).join(' ') || clippedText.slice(0, 250), sourceLang, targetLang);
+    const overview = await fetchFreeCloudTranslation(picked.slice(0, 2).join(' ') || fullText.slice(0, 250), sourceLang, targetLang);
     const bullets = [];
     for (const s of picked) {
       const tr = await fetchFreeCloudTranslation(s, sourceLang, targetLang);
       if (tr) bullets.push(tr);
     }
+    if (!overview && bullets.length === 0) {
+      throw new AppError({
+        category: ERROR_CATEGORIES.NETWORK_ERROR,
+        code: 'INSTANT_SUMMARY_UNAVAILABLE',
+        message: 'Instant summary service unavailable.',
+        userMessage: 'Instant summary unavailable right now. Check connection or switch to Book-Grade AI.'
+      });
+    }
 
     return {
       headline: `Page ${pageNum} Summary (Instant Fallback)`,
       mood: depth === 'detailed' ? 'Detailed' : 'Concise',
-      overview: overview || clippedText.slice(0, 200),
-      bullets: bullets.length ? bullets : ['No sufficient sentences extracted on this page.'],
-      englishGist: picked[0] || clippedText.slice(0, 180),
+      overview: overview || bullets[0] || '',
+      bullets: bullets.length ? bullets : [overview],
+      englishGist: picked[0] || fullText.slice(0, 180),
       keyConcepts: [],
       isFallback: true
     };

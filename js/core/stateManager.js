@@ -35,6 +35,7 @@ export function createInitialState() {
     backendBaseUrl: DEFAULT_USER_SETTINGS.backendBaseUrl,
     backendStatus: {
       available: null, // null | true | false
+      waking: false,
       configured: false,
       provider: 'gemini',
       defaultModel: DEFAULT_USER_SETTINGS.model,
@@ -106,7 +107,12 @@ export function createInitialState() {
     },
 
     // Runtime & device
-    deviceProfile
+    deviceProfile,
+    ui: {
+      tooltipVisible: false,
+      activeTab: 'lookup',
+      sidebarOpen: true
+    }
   };
 }
 

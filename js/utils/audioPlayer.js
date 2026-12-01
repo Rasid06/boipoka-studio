@@ -3,8 +3,33 @@
  * Preserves v6 Neural Browser TTS + Cloud Bangla TTS Fallback + Preloading + Keep-Alive
  */
 
+import { canonicalizeLanguageTag, getRegistryEntry } from '../config/languageRegistry.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
+
+export function matchSpeechSynthesisVoice(voices = [], canonicalTag = 'en') {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  const normTarget = String(canonicalTag || 'en').toLowerCase();
+  const basePrefix = normTarget.split('-')[0];
+
+  // Exact BCP 47 tag match first (handling zh-Hans -> zh-CN / zh-TW mapping)
+  const exactTargets = [normTarget];
+  if (normTarget === 'zh-hans') exactTargets.push('zh-cn');
+  if (normTarget === 'zh-hant') exactTargets.push('zh-tw', 'zh-hk');
+
+  const exact = voices.find((v) => {
+    const vl = String(v.lang || '').toLowerCase().replace(/_/g, '-');
+    return exactTargets.includes(vl);
+  });
+  if (exact) return exact;
+
+  return (
+    voices.find((v) => {
+      const vl = String(v.lang || '').toLowerCase().replace(/_/g, '-');
+      return vl === basePrefix || vl.startsWith(`${basePrefix}-`);
+    }) || null
+  );
+}
 
 class AudioPlayer {
   constructor() {
@@ -148,37 +173,113 @@ class AudioPlayer {
     eventBus.emit('audio:stateChanged', stateManager.getState().audioState);
   }
 
-  speakEnglish(text) {
-    this.speakWithSpeechSynthesis(text, 'en-US');
+  speakEnglish(text, options = {}) {
+    return this.speak(text, 'en', options);
   }
 
-  speakWithSpeechSynthesis(text, langTag = 'en-US') {
+  async waitForVoices(timeoutMs = 350) {
+    if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') return [];
+    const current = window.speechSynthesis.getVoices() || [];
+    if (current.length > 0) return current;
+
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (typeof window.speechSynthesis.removeEventListener === 'function') {
+          window.speechSynthesis.removeEventListener('voiceschanged', finish);
+        }
+        resolve(window.speechSynthesis.getVoices() || []);
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', finish, { once: true });
+      }
+    });
+  }
+
+  async speakWithSpeechSynthesis(text, langTag = 'en-US', options = {}) {
     if (!text || typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
       eventBus.emit('toast', { message: 'Speech synthesis unavailable in this browser.', type: 'error' });
-      return;
+      return false;
     }
+
+    const canon = canonicalizeLanguageTag(langTag);
+    const entry = getRegistryEntry(canon);
+    if (entry && entry.tts && entry.tts.supported === false) {
+      eventBus.emit('toast', {
+        message: `Audio voice unavailable for ${entry.englishName} (${canon}).`,
+        type: 'error'
+      });
+      return false;
+    }
+
     try {
       this.stop();
+      const voices = await this.waitForVoices(350);
+      const matchingVoice = matchSpeechSynthesisVoice(voices, canon);
+      if (!matchingVoice && voices.length > 0 && canon.split('-')[0] !== 'en') {
+        const label = entry?.englishName || canon;
+        eventBus.emit('toast', {
+          message: `No browser TTS voice installed for ${label} (${canon}). Install an OS voice pack to listen.`,
+          type: 'error'
+        });
+        return false;
+      }
+
       const utter = new SpeechSynthesisUtterance(text);
-      const voices = window.speechSynthesis.getVoices() || [];
-      const prefix = String(langTag || 'en').split('-')[0].toLowerCase();
-      const matchingVoice = voices.find((v) => (v.lang || '').toLowerCase().startsWith(prefix));
       if (matchingVoice) utter.voice = matchingVoice;
-      utter.lang = matchingVoice?.lang || langTag;
-      utter.rate = Math.max(0.5, Math.min(2.0, Number(stateManager.getState().bnSpeed) || 0.95));
+      utter.lang = matchingVoice?.lang || canon;
+      utter.rate = Math.max(0.5, Math.min(2.0, Number(options.rateOverride || stateManager.getState().bnSpeed) || 0.95));
+
+      const sessionId = this._internal.sessionId;
+      stateManager.getState().audioState = {
+        isPlaying: true,
+        activeId: options.id || `tts-${canon}`,
+        engine: matchingVoice ? `${matchingVoice.name} (${matchingVoice.lang})` : `SpeechSynthesis (${canon})`,
+        currentChunk: 1,
+        totalChunks: 1
+      };
+      eventBus.emit('audio:stateChanged', stateManager.getState().audioState);
+
+      utter.onend = () => {
+        if (sessionId === this._internal.sessionId) this.stop();
+      };
+      utter.onerror = () => {
+        if (sessionId === this._internal.sessionId) this.stop();
+      };
+
       window.speechSynthesis.speak(utter);
+      return true;
     } catch {
-      eventBus.emit('toast', { message: `Unable to play audio for ${langTag}`, type: 'error' });
+      eventBus.emit('toast', { message: `Unable to play audio for ${canon}.`, type: 'error' });
+      return false;
     }
+  }
+
+  speak(text, langTag = 'bn', options = {}) {
+    if (!text) return false;
+    const canon = canonicalizeLanguageTag(langTag || 'bn');
+    const base = canon.split('-')[0];
+    const entry = getRegistryEntry(canon);
+    if (entry && entry.tts && entry.tts.supported === false) {
+      eventBus.emit('toast', {
+        message: `TTS playback is unavailable for ${entry.englishName}.`,
+        type: 'error'
+      });
+      return false;
+    }
+    if (base === 'bn') {
+      this.toggleBangla(text, options);
+      return true;
+    }
+    return this.speakWithSpeechSynthesis(text, canon, options);
   }
 
   speakForLanguage(text, langTag = 'bn', options = {}) {
-    const base = String(langTag || 'bn').split('-')[0].toLowerCase();
-    if (base === 'bn') {
-      this.toggleBangla(text, options);
-    } else {
-      this.speakWithSpeechSynthesis(text, langTag);
-    }
+    return this.speak(text, langTag, options);
   }
 
   speakBangla(text, options = {}) {

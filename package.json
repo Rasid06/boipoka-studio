@@ -1,7 +1,7 @@
 {
   "name": "boipoka-studio",
-  "version": "8.0.0",
-  "description": "BoiPoka Studio v8 — 24-Language Smart Multilingual PDF Reader with BCP 47 Detection, Capability-Aware OCR, RTL Support, Book-Grade AI & TQC",
+  "version": "9.0.0",
+  "description": "BoiPoka Studio v9 — Hardened 24-Language Smart Multilingual PDF Reader with SHA-256 Identity, Local Asset Bundling, Capability-Aware OCR, RTL Support, Book-Grade AI & TQC",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173",
@@ -11,16 +11,25 @@
     "start": "node backend/server.js",
     "test": "node --test tests/unit/*.test.js tests/integration/*.test.js",
     "test:unit": "node --test tests/unit/*.test.js",
-    "test:integration": "node --test tests/integration/*.test.js"
+    "test:integration": "node --test tests/integration/*.test.js",
+    "test:e2e": "node --test tests/e2e/*.test.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-rate-limit": "^7.4.0",
-    "helmet": "^7.1.0"
+    "helmet": "^7.1.0",
+    "jspdf": "2.5.2",
+    "lucide": "0.468.0",
+    "pdfjs-dist": "3.11.174",
+    "tesseract.js": "5.1.1"
   },
   "devDependencies": {
+    "autoprefixer": "10.4.20",
+    "playwright-core": "1.49.1",
+    "postcss": "8.4.49",
+    "tailwindcss": "3.4.17",
     "vite": "^5.4.8"
   },
   "engines": {

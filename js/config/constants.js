@@ -2,10 +2,16 @@
  * BoiPoka Studio v7 — Domain Constants, Curated Dictionary, Starter Flashcards & Model Presets
  */
 
-export const APP_VERSION = '8.0.0';
-export const PROMPT_VERSION = 'v8.0';
-export const LANGUAGE_REGISTRY_VERSION = '8.0.0';
-export const DETECTOR_VERSION = 'v8.0-multi';
+export const APP_VERSION = '9.0.0';
+export const PROMPT_VERSION = 'v9.0';
+export const LANGUAGE_REGISTRY_VERSION = '9.0.0';
+export const DETECTOR_VERSION = 'v9.0-multi';
+export const PDF_SOFT_WARNING_MB = 50;
+export const PDF_SOFT_WARNING_BYTES = PDF_SOFT_WARNING_MB * 1024 * 1024;
+export const PDF_HARD_MAX_MOBILE_MB = 150;
+export const PDF_HARD_MAX_DESKTOP_MB = 200;
+export const MAX_PDF_SIZE_MB = PDF_HARD_MAX_DESKTOP_MB;
+export const MAX_PDF_SIZE_BYTES = MAX_PDF_SIZE_MB * 1024 * 1024;
 
 export const LEGACY_V6_STORAGE_KEYS = {
   SAVED_WORDS: 'boipoka_saved_words_v3',
@@ -57,22 +63,12 @@ export const QUALITY_DISCLAIMER =
 
 export const PRESET_MODELS = [
   'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-3.6-flash',
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash-preview',
-  'gemini-3.1-pro-preview',
-  'gemini-3-pro-preview',
-  'gemini-4-hydrogen',
-  'gemini-4-neon',
-  'gemini-4-argon',
-  'gemini-4-carbon',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-pro',
-  'gemini-flash-latest',
   'gemini-flash-lite-latest',
-  'gemini-pro-latest'
+  'gemini-3.8-flash',
+  'gemini-flash-latest',
+  'gemini-3.5-flash',
+  'gemini-pro-latest',
+  'gemini-2.5-flash'
 ];
 
 export const CACHE_LIMITS = {

@@ -16,15 +16,78 @@ export const database = {
     return indexedDBManager.get(IDB_STORES.PDF_METADATA, documentId);
   },
 
-  async saveReadingProgress(pdfName, pageNum) {
-    return indexedDBManager.put(IDB_STORES.READING_PROGRESS, pdfName, { pageNum, updatedAt: Date.now() }, {
-      maxEntries: 200
-    });
+  async saveReadingProgress(documentId, pageNum, fileName = '') {
+    if (!documentId) return false;
+    return indexedDBManager.put(
+      IDB_STORES.READING_PROGRESS,
+      documentId,
+      { documentId, fileName, pageNum, updatedAt: Date.now() },
+      { maxEntries: 200, extraFields: { documentId } }
+    );
   },
 
-  async getReadingProgress(pdfName) {
-    const rec = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, pdfName);
+  async getReadingProgress(documentId) {
+    if (!documentId) return 1;
+    const rec = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, documentId);
     return rec?.pageNum || 1;
+  },
+
+  async getAllPdfMetadata() {
+    const all = await indexedDBManager.getAll(IDB_STORES.PDF_METADATA);
+    return all.map((r) => ({ key: r.key, ...r.value }));
+  },
+
+  async getAllReadingProgress() {
+    const all = await indexedDBManager.getAll(IDB_STORES.READING_PROGRESS);
+    return all.map((r) => ({ key: r.key, value: r.value }));
+  },
+
+  async deleteReadingProgress(key) {
+    return indexedDBManager.delete(IDB_STORES.READING_PROGRESS, key);
+  },
+
+  /**
+   * Safely promote a legacy filename-keyed reading progress record to a SHA-256 documentId
+   * ONLY when the filename is unambiguous (never merging colliding documents).
+   */
+  async resolveLegacyReadingProgress(sha256Id, fileName, byteLength = null) {
+    if (!sha256Id || !fileName) return 1;
+    const direct = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, sha256Id);
+    if (direct?.pageNum) return direct.pageNum;
+
+    const legacy = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, fileName);
+    if (!legacy?.pageNum || legacy.ambiguous || legacy.migratedToDocumentId) {
+      return 1;
+    }
+
+    // Check metadata records sharing this filename: if >1 distinct document shares it, refuse merge!
+    const allMeta = await this.getAllPdfMetadata();
+    const sameNameMetas = allMeta.filter(
+      (m) => m.fileName === fileName && (m.documentId || m.key) !== sha256Id
+    );
+    if (sameNameMetas.length > 1) {
+      return 1;
+    }
+    if (sameNameMetas.length === 1) {
+      const m = sameNameMetas[0];
+      if (m.hashType === 'sha256') {
+        // Another distinct SHA-256 PDF already owns this filename -> do NOT merge!
+        return 1;
+      }
+      if (byteLength !== null && m.byteLength !== undefined && Number(m.byteLength) !== Number(byteLength)) {
+        return 1;
+      }
+    }
+
+    // Unambiguous single legacy match: save under SHA-256 ID and mark legacy key migrated so a
+    // second different file with the same name later won't inherit it.
+    await this.saveReadingProgress(sha256Id, legacy.pageNum, fileName);
+    await indexedDBManager.put(IDB_STORES.READING_PROGRESS, fileName, {
+      ...legacy,
+      migratedToDocumentId: sha256Id,
+      migratedAt: Date.now()
+    });
+    return legacy.pageNum;
   },
 
   async getAllWordbookEntries() {
@@ -71,7 +134,9 @@ export const database = {
   },
 
   async saveHighlight(highlight) {
-    return indexedDBManager.put(IDB_STORES.HIGHLIGHTS, highlight.id, highlight);
+    return indexedDBManager.put(IDB_STORES.HIGHLIGHTS, highlight.id, highlight, {
+      extraFields: { documentId: highlight.documentId || 'global' }
+    });
   },
 
   async getHighlights(documentId) {
@@ -80,7 +145,9 @@ export const database = {
   },
 
   async saveNote(note) {
-    return indexedDBManager.put(IDB_STORES.NOTES, note.id, note);
+    return indexedDBManager.put(IDB_STORES.NOTES, note.id, note, {
+      extraFields: { documentId: note.documentId || 'global' }
+    });
   },
 
   async getNotes(documentId) {

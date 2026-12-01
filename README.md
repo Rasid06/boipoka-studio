@@ -1,48 +1,66 @@
-# BoiPoka Studio v8 — Complete Multilingual Smart PDF Reader
+# BoiPoka Studio v9 — Multilingual Smart PDF Reader & Translator
 
-BoiPoka Studio v8 upgrades v7 into a **24-language** multilingual PDF reading and translation studio while preserving every existing v7 reading, audio, OCR, Page AI, Wordbook, Flashcard, and Quality Control workflow.
-
----
-
-## Key v8 Capabilities & Fixes
-
-- **Central 24-Language Registry & BCP 47 Canonicalization** ([languageRegistry.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/config/languageRegistry.js)):
-  - Supports all **24 top-level choices** (`English`, `French`, `Arabic`, `Spanish`, `Portuguese`, `German`, `Berber / Tamazight`, `Swahili`, `Serbo-Croatian`, `Russian`, `Malay`, `Indonesian`, `Italian`, `Chinese (Mandarin)`, `Dutch`, `Persian / Farsi`, `Quechua`, `Tamil`, `Turkish`, `Romanian`, `Greek`, `Hindi`, `Bengali / Bangla`, `Japanese`).
-  - Defaults remain **Source: Auto Detect** and **Translate To: Bangla (বাংলা)**.
-  - Separates `Malay (ms)` and `Indonesian (id)`, tracks `Berber/Tamazight` (`zgh`, `tzm`, `kab`), `Serbo-Croatian` (`sr-Latn`, `sr-Cyrl`, `hr`, `bs`), `Chinese` (`zh-Hans`, `zh-Hant`), and `Quechua` (`qu`, `quz`, `quy`) variants explicitly, and canonicalizes CLDR/IANA aliases (`in` → `id`, `mo` → `ro`, `sh` → `sr-Latn`, `pes` → `fa`).
-- **Multilingual Script & Language Detector** ([scriptDetector.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/language/scriptDetector.js), [languageDetector.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/language/languageDetector.js)):
-  - Distinguishes shared-script languages (15 Latin-script languages without defaulting to English, Arabic vs Persian, Russian vs Serbian Cyrillic, Chinese Simplified/Traditional vs Japanese Kana+Kanji) and supports N-language mixed-document segmentation.
-- **Capability-Aware Hybrid OCR** ([ocrCapabilityMatrix.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/ocr/ocrCapabilityMatrix.js), [ocrWorker.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/ocr/ocrWorker.js)):
-  - Maps each language truthfully to verified Tesseract.js v5.1.1 traineddata (`eng`, `fra`, `ara`, `spa`, `por`, `deu`, `swa`, `srp`, `srp_latn`, `hrv`, `bos`, `rus`, `msa`, `ind`, `ita`, `chi_sim`, `chi_tra`, `nld`, `fas`, `tam`, `tur`, `ron`, `ell`, `hin`, `ben`, `jpn`, `eng+ben`).
-  - Explicitly marks `Berber / Tamazight` and `Quechua` as `"Translation supported; local OCR unavailable"`.
-- **RTL & Unicode Script Rendering** ([main.css](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/css/main.css), [translationUI.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/ui/translationUI.js), [qualityUI.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/ui/qualityUI.js)):
-  - Applies `dir="rtl"`, `unicode-bidi: plaintext`, CSS logical spacing, and script-appropriate font stacks for Arabic (`ar`) and Persian (`fa`).
-- **Evidence-Based TQC Scoring (No Fabricated Defaults)** ([qualityScorer.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/quality/qualityScorer.js)):
-  - Computes a weighted score (35/25/20/10/10) only when all 5 dimensions have numeric review evidence; otherwise returns `score: null` and lists missing dimensions.
-- **Safe v7 → v8 Storage Migration** ([migrationManager.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/storage/migrationManager.js)):
-  - Backs up v7/v6 data before migrating into `boipoka_studio_v8` and `boipoka_v8_prefs` idempotently.
-
-See [V8_AUDIT_AND_CAPABILITIES.md](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/V8_AUDIT_AND_CAPABILITIES.md) for the complete 3-state audit and 24-language capability matrix.
+BoiPoka Studio v9 upgrades the 24-language multilingual PDF reading, OCR, translation, Wordbook, and Translation Quality Control (TQC) platform into a hardened, single-source Vite + Express production application.
 
 ---
 
-## Running & Building
+## Key v9 Improvements
 
-### Option A: Standalone HTML (No Build Required)
-Open `boipoka-studio-v8-standalone.html` directly in Chrome or Edge (`file://`).
-- All local PDF reading, language detection, Instant mode, OCR (online CDN traineddata), glossary, wordbook, flashcards, and TQC UI work directly in the browser.
-- For **Book-Grade AI** and `/api/tts` audio proxy, start the backend proxy below (`npm run server`) and keep the Backend API URL at `http://localhost:8787/api` in **AI & Style** settings.
-
-### Option B: Full Modular Project + Secure Backend
-1. Install **Node.js >= 18.18.0** and run `npm install`.
-2. Copy `.env.example` to `.env` and set `GEMINI_API_KEY`.
-3. Start the backend (`npm run server`) and frontend (`npm run dev`), then open `http://localhost:5173`.
-4. Production build: `npm run build` followed by `NODE_ENV=production npm start`.
-5. Run automated tests: `npm test`.
+- **Single Source of Truth & Zero Critical CDN Runtime Dependencies**:
+  - `index.html` + Vite (`dist/`) is the sole frontend source of truth.
+  - Tailwind CSS, `pdfjs-dist` (`3.11.174` + local `/vendor/pdfjs/pdf.worker.min.js`), `jspdf` (`2.5.2`), `lucide` (`0.468.0`), and `tesseract.js` (`5.1.1`) worker + WASM core (`/vendor/tesseract/*`) are bundled and served same-origin.
+  - Tesseract `.traineddata.gz` language models remain on-demand lazy-fetched and cached rather than bundled into Git or `dist/`.
+  - Production sourcemaps are disabled (`sourcemap: mode !== 'production'`).
+- **Hardened Backend Proxy & Verified Models** ([server.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/backend/server.js), [aiRoutes.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/backend/routes/aiRoutes.js), [abuseControl.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/backend/middleware/abuseControl.js)):
+  - Default GA model `gemini-2.5-flash` with strict allowlist (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`, `gemini-2.0-flash`, `gemini-2.0-flash-lite`).
+  - Preserves no-login UX while enforcing per-IP rate limits, signed `HttpOnly` anonymous session daily quotas, global daily request/token caps, request timeouts, concurrency limits, and secret redaction.
+  - Cold-start resilience in [apiClient.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/api/apiClient.js) for free-tier Render wake-up.
+- **SHA-256 PDF Identity, Upload Guards & OCR Reliability** ([pdfManager.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/pdf/pdfManager.js), [ocrManager.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/ocr/ocrManager.js)):
+  - SHA-256 hash of actual PDF bytes isolates distinct PDFs that share filename and byte size while preserving collision-safe IndexedDB migration.
+  - Validates `%PDF-` header, rejects empty/corrupt/password PDFs cleanly, warns softly at 50 MB, and caps uploads at 150 MB (mobile/mid-tier) or 200 MB (high-tier desktop).
+  - Resolves OCR traineddata independently per page in Auto mode, unifies OCR cache keys and `ocrLanguage` persistence, invalidates cache on `forceRetry`, and preserves `.ocrTextOverlay` across canvas eviction/re-render.
+- **Multilingual Pipeline, CJK Tap-Select, RTL & Accessibility**:
+  - Accessible searchable Source and Target language comboboxes across all 24 languages, truthful capability restrictions (`Berber / Tamazight` and `Quechua` marked unavailable for local OCR, Instant cloud, and TTS), `dir="rtl"` for Arabic & Persian, CJK `Intl.Segmenter` tap-word selection, multilingual sentence chunking in Page AI, and closed-tooltip quota guard.
 
 ---
 
-## Troubleshooting & Limitations
-- **External Runtime CDNs**: In browser runtime, Tailwind CSS, PDF.js (`3.11.174`), jsPDF (`2.5.1`), Lucide icons, Google Fonts, and Tesseract.js (`5.1.1`) traineddata load from pinned CDNs and require internet connectivity when first fetched.
-- **OCR Language Availability**: `Berber / Tamazight` and `Quechua` are supported for AI translation, not local Tesseract.js OCR.
-- **Browser TTS Voices**: Non-Bengali TTS depends on OS/browser speech synthesis voices installed on your device.
+## Local Setup & Commands
+
+1. **Prerequisites**: Node.js `>= 18.18.0`.
+2. **Install dependencies**:
+   ```bash
+   npm ci
+   ```
+3. **Configure environment** (copy placeholders from [.env.example](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/.env.example)):
+   ```bash
+   cp .env.example .env
+   ```
+   Set `GEMINI_API_KEY` (required for server-side Gemini AI) and optionally customize `PORT`, `DEFAULT_AI_MODEL`, `ALLOWED_ORIGINS`, or quota caps in `.env`. Never place API keys in frontend JS, HTML, `localStorage`, IndexedDB, or Git.
+4. **Development**:
+   - Run backend proxy: `npm run server`
+   - Run Vite dev server: `npm run dev` (opens `http://localhost:5173`)
+5. **Production Build & Start**:
+   ```bash
+   npm run build
+   npm start
+   ```
+   Serves the production `dist/` bundle and `/api/*` endpoints from `http://localhost:8787` (health check: `GET /api/health`).
+6. **Tests**:
+   - Unit + Integration suite: `npm test`
+   - Browser E2E & Responsive QA suite (Microsoft Edge / Chromium via `playwright-core`): `npm run test:e2e`
+
+---
+
+## Deploying to Render
+
+This repository includes [render.yaml](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/render.yaml):
+- **Build Command**: `npm install --include=dev && npm run build`
+- **Start Command**: `npm start`
+- **Health Check Path**: `/api/health`
+- Set `GEMINI_API_KEY` securely in the Render Dashboard Environment tab (`sync: false` keeps secrets out of Git). Free-tier instances auto-wake on cold starts (`NODE_ENV=production`, `TRUST_PROXY=1`).
+
+---
+
+## Troubleshooting & Known Limits
+- **Tesseract Traineddata**: `.traineddata.gz` language files are downloaded on-demand on first OCR run per language and cached in IndexedDB. `Berber / Tamazight` and `Quechua` remain unavailable for local Tesseract OCR, Instant cloud fallback, and TTS.
+- **Browser TTS**: Non-Bangla TTS depends on speech synthesis voices installed in your OS/browser; Bangla TTS uses `/api/tts` with `speechSynthesis` fallback.

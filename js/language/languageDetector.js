@@ -535,15 +535,40 @@ export function segmentMixedText(text) {
 
   for (const part of parts) {
     const script = analyzeScript(part);
-    // If a single sentence switches scripts mid-sentence, split by script runs too
+    // If a single sentence switches scripts mid-sentence, split cleanly across Arabic, Hindi, Bengali, Cyrillic, Greek, Tamil, Tifinagh, CJK, and Latin in BOTH directions
     if (script.isMixedScript) {
-      const subRuns = part.split(/(?<=[\u0980-\u09FF])\s+(?=[A-Za-z])|(?<=[A-Za-z])\s+(?=[\u0980-\u09FF\u0600-\u06FF\u0900-\u097F\u0B80-\u0BFF\u4E00-\u9FFF])/).filter(Boolean);
+      const NON_LATIN_SCRIPTS = '[\\u0600-\\u06FF\\u0750-\\u077F\\u0900-\\u097F\\u0980-\\u09FF\\u0B80-\\u0BFF\\u0400-\\u04FF\\u0370-\\u03FF\\u2D30-\\u2D7F\\u3040-\\u30FF\\u4E00-\\u9FFF]';
+      const LATIN_LETTERS = '[A-Za-z\\u00C0-\\u024F]';
+      const CJK_OR_KANA = '[\\u3040-\\u30FF\\u4E00-\\u9FFF]';
+      const splitBoundaryRe = new RegExp(
+        `(?<=${NON_LATIN_SCRIPTS})\\s+(?=${LATIN_LETTERS})|` +
+          `(?<=${LATIN_LETTERS})\\s+(?=${NON_LATIN_SCRIPTS})|` +
+          `(?<=${CJK_OR_KANA})\\s*(?=${LATIN_LETTERS})|` +
+          `(?<=${LATIN_LETTERS})\\s*(?=${CJK_OR_KANA})|` +
+          `(?<=[\\u0600-\\u06FF])\\s+(?=[\\u0900-\\u097F\\u0980-\\u09FF\\u0B80-\\u0BFF\\u0400-\\u04FF\\u0370-\\u03FF])|` +
+          `(?<=[\\u0900-\\u097F\\u0980-\\u09FF\\u0B80-\\u0BFF\\u0400-\\u04FF\\u0370-\\u03FF])\\s+(?=[\\u0600-\\u06FF])`,
+        'g'
+      );
+      const subRuns = part.split(splitBoundaryRe).map((r) => r.trim()).filter(Boolean);
       for (const run of subRuns) {
         const det = detectTextLanguage(run, { level: 'block' });
-        const lang = det.isMixed ? det.dominantLanguage : det.language;
+        const runScript = analyzeScript(run).dominantScript;
+        let lang = det.isMixed ? det.dominantLanguage : det.language;
+        if ((!lang || lang === LANGUAGE_CODES.UNKNOWN) && runScript) {
+          if (runScript === 'Arab') lang = 'ar';
+          else if (runScript === 'Cyrl') lang = 'ru';
+          else if (runScript === 'Deva') lang = 'hi';
+          else if (runScript === 'Beng') lang = 'bn';
+          else if (runScript === 'Taml') lang = 'ta';
+          else if (runScript === 'Grek') lang = 'el';
+          else if (runScript === 'Latn') lang = 'en';
+        }
         const prev = segments[segments.length - 1];
-        if (prev && prev.language === lang) prev.text = `${prev.text} ${run}`;
-        else segments.push({ text: run, language: lang });
+        if (prev && prev.language === lang && lang !== LANGUAGE_CODES.UNKNOWN) {
+          prev.text = `${prev.text} ${run}`;
+        } else {
+          segments.push({ text: run, language: lang });
+        }
       }
       continue;
     }
@@ -551,7 +576,7 @@ export function segmentMixedText(text) {
     const det = detectTextLanguage(part, { level: 'block' });
     const lang = det.isMixed ? det.dominantLanguage : det.language;
     const prev = segments[segments.length - 1];
-    if (prev && prev.language === lang) {
+    if (prev && prev.language === lang && lang !== LANGUAGE_CODES.UNKNOWN) {
       prev.text = `${prev.text} ${part}`;
     } else {
       segments.push({ text: part, language: lang });
@@ -653,8 +678,20 @@ export function summarizeDocumentLanguages(pageDetections = []) {
  */
 export async function detectLanguageWithFallback(text, aiDetectFn = null, options = {}) {
   const local = detectTextLanguage(text, options);
-  if (!local.uncertain || typeof aiDetectFn !== 'function' || String(text || '').trim().length < 4) {
+  const trimmed = String(text || '').trim();
+  if (!local.uncertain || typeof aiDetectFn !== 'function' || trimmed.length < 4) {
     return local;
+  }
+
+  // Avoid firing extra paid AI language-detection API requests on unambiguous single ASCII Latin words
+  const isSinglePlainLatinWord = /^[A-Za-z'-]{3,40}$/.test(trimmed);
+  if (isSinglePlainLatinWord) {
+    return {
+      ...local,
+      language: local.language && local.language !== LANGUAGE_CODES.UNKNOWN ? local.language : LANGUAGE_CODES.EN,
+      method: 'latin-single-word-local',
+      statusText: `Detected: ${getLanguageDisplayName(local.language && local.language !== LANGUAGE_CODES.UNKNOWN ? local.language : LANGUAGE_CODES.EN)}`
+    };
   }
   try {
     const aiRes = await aiDetectFn(text);

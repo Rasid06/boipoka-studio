@@ -3,7 +3,7 @@
  */
 
 export const IDB_NAME = 'boipoka_studio_v8';
-export const IDB_VERSION = 1;
+export const IDB_VERSION = 2;
 
 export const IDB_STORES = {
   PDF_METADATA: 'pdfMetadata',
@@ -51,13 +51,24 @@ export class IndexedDBManager {
         const req = indexedDB.open(this.dbName, this.version);
         req.onupgradeneeded = (event) => {
           const db = event.target.result;
+          const tx = event.target.transaction;
+          const docIndexedStores = new Set([
+            IDB_STORES.GLOSSARY_ENTRIES,
+            IDB_STORES.BOOKMARKS,
+            IDB_STORES.HIGHLIGHTS,
+            IDB_STORES.NOTES,
+            IDB_STORES.READING_PROGRESS
+          ]);
           Object.values(IDB_STORES).forEach((storeName) => {
+            let store;
             if (!db.objectStoreNames.contains(storeName)) {
-              const store = db.createObjectStore(storeName, { keyPath: 'key' });
+              store = db.createObjectStore(storeName, { keyPath: 'key' });
               store.createIndex('ts', 'ts', { unique: false });
-              if (storeName === IDB_STORES.GLOSSARY_ENTRIES || storeName === IDB_STORES.BOOKMARKS) {
-                store.createIndex('documentId', 'documentId', { unique: false });
-              }
+            } else {
+              store = tx.objectStore(storeName);
+            }
+            if (docIndexedStores.has(storeName) && !store.indexNames.contains('documentId')) {
+              store.createIndex('documentId', 'documentId', { unique: false });
             }
           });
         };

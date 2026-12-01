@@ -48,13 +48,18 @@ export class GlossaryManager {
 
   async addOrUpdate(input, persist = true) {
     const state = stateManager.getState();
+    const canonSrc = canonicalizeLanguageTag(input.sourceLanguage || 'en');
+    const canonTgt = canonicalizeLanguageTag(input.targetLanguage || state.targetLanguage || 'bn');
+    const docId = input.documentId || state.documentId || 'global';
+    const cleanSourceLower = String(input.sourceTerm || '').trim().toLowerCase();
+
     const existing = state.glossaryEntries.find(
       (e) =>
         e.id === input.id ||
-        (e.sourceTerm.toLowerCase() === String(input.sourceTerm || '').trim().toLowerCase() &&
-          e.sourceLanguage === (input.sourceLanguage || 'en') &&
-          e.targetLanguage === (input.targetLanguage || state.targetLanguage) &&
-          e.documentId === (input.documentId || state.documentId || 'global'))
+        (e.sourceTerm.toLowerCase() === cleanSourceLower &&
+          canonicalizeLanguageTag(e.sourceLanguage || 'en') === canonSrc &&
+          canonicalizeLanguageTag(e.targetLanguage || 'bn') === canonTgt &&
+          e.documentId === docId)
     );
 
     // Protect locked entries from automatic non-user overwrites
@@ -65,7 +70,9 @@ export class GlossaryManager {
     const entry = this.createEntry({
       ...existing,
       ...input,
-      documentId: input.documentId || state.documentId || 'global'
+      sourceLanguage: canonSrc,
+      targetLanguage: canonTgt,
+      documentId: docId
     });
 
     const idx = state.glossaryEntries.findIndex((e) => e.id === entry.id);
@@ -138,12 +145,17 @@ export class GlossaryManager {
       }
       const term = entry.sourceTerm.trim();
       if (!term) return false;
-      // Word boundary match for ASCII terms, substring match for Bengali terms
-      if (/^[A-Za-z0-9\s'-]+$/.test(term)) {
-        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasCjk = /[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF]/.test(term);
+      if (hasCjk) {
+        return lowerText.includes(term.toLowerCase());
+      }
+      // Unicode-aware word/token boundary match for Latin, Bangla, Arabic, Devanagari, Cyrillic, etc.
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      try {
+        return new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escaped}(?![\\p{L}\\p{N}\\p{M}])`, 'iu').test(text);
+      } catch {
         return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
       }
-      return lowerText.includes(term.toLowerCase());
     });
   }
 

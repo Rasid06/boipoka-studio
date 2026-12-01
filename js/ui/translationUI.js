@@ -4,7 +4,7 @@
 
 import { aiProvider } from '../api/aiProvider.js';
 import { LANGUAGE_CODES } from '../config/constants.js';
-import { getFontStackForLanguage, getTextDirection } from '../config/languageRegistry.js';
+import { getFontStackForLanguage, getRegistryEntry, getTextDirection } from '../config/languageRegistry.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { getLanguageDisplayName } from '../language/languageConfig.js';
@@ -31,6 +31,7 @@ export class TranslationUI {
       sidebarLookupError: document.getElementById('sidebarLookupError'),
       sidebarLookupContent: document.getElementById('sidebarLookupContent'),
       sbWordTitle: document.getElementById('sbWordTitle'),
+      sbSelectionExpandBtn: document.getElementById('sbSelectionExpandBtn'),
       sbPhonetic: document.getElementById('sbPhonetic'),
       sbPos: document.getElementById('sbPos'),
       sbSpeakBtn: document.getElementById('sbSpeakBtn'),
@@ -111,14 +112,21 @@ export class TranslationUI {
       if (text) translationManager.lookup(text);
     });
 
+    this.els.sbSelectionExpandBtn?.addEventListener('click', () => {
+      if (!this.els.sbWordTitle || !this.els.sbSelectionExpandBtn) return;
+      const expanded = !this.els.sbWordTitle.classList.contains('line-clamp-2');
+      this.els.sbWordTitle.classList.toggle('line-clamp-2', expanded);
+      this.els.sbSelectionExpandBtn.textContent = expanded ? 'Show more' : 'Show less';
+    });
+
     this.els.sbSpeakBtn?.addEventListener('click', () => {
       const cur = stateManager.getState().currentLookup;
-      if (cur?.english) audioPlayer.speakForLanguage(cur.english, cur.sourceLanguage || 'en', { id: 'sidebar-source' });
+      if (cur?.english) audioPlayer.speak(cur.english, cur.sourceLanguage || 'en', { id: 'sidebar-source' });
     });
     this.els.sbSpeakBnBtn?.addEventListener('click', () => {
       const cur = stateManager.getState().currentLookup;
       if (!cur?.bangla) return;
-      audioPlayer.speakForLanguage(cur.bangla, cur.targetLanguage || LANGUAGE_CODES.BN, { id: 'sidebar-lookup' });
+      audioPlayer.speak(cur.bangla, cur.targetLanguage || LANGUAGE_CODES.BN, { id: 'sidebar-lookup' });
     });
     this.els.sbCopyBtn?.addEventListener('click', () => {
       const text = stateManager.getState().currentLookup?.bangla;
@@ -150,13 +158,13 @@ export class TranslationUI {
     this.els.ttSpeakBtn?.addEventListener('click', () => {
       const cur = stateManager.getState().currentLookup;
       const text = cur?.english || this.els.ttEnglishText?.textContent;
-      if (text) audioPlayer.speakForLanguage(text, cur?.sourceLanguage || 'en', { id: 'tooltip-source' });
+      if (text) audioPlayer.speak(text, cur?.sourceLanguage || 'en', { id: 'tooltip-source' });
     });
     this.els.ttSpeakBnBtn?.addEventListener('click', () => {
       const cur = stateManager.getState().currentLookup;
       const text = cur?.bangla || this.els.ttBanglaText?.textContent;
       if (!text) return;
-      audioPlayer.speakForLanguage(text, cur?.targetLanguage || LANGUAGE_CODES.BN, { id: 'tooltip-lookup' });
+      audioPlayer.speak(text, cur?.targetLanguage || LANGUAGE_CODES.BN, { id: 'tooltip-lookup' });
     });
     this.els.ttCopyBtn?.addEventListener('click', () => {
       const text = stateManager.getState().currentLookup?.bangla;
@@ -282,19 +290,19 @@ export class TranslationUI {
       if (act === 'run-ocr') {
         ocrManager.enqueue(parseInt(uiBtn.dataset.pageNum, 10) || state.currentPage, { includeNeighbors: false });
       } else if (act === 'toggle-page-audio') {
-        audioPlayer.speakForLanguage(state.lastPageAiPlainText, state.targetLanguage || LANGUAGE_CODES.BN, { id: 'page-translate' });
+        audioPlayer.speak(state.lastPageAiPlainText, state.targetLanguage || LANGUAGE_CODES.BN, { id: 'page-translate' });
       } else if (act === 'audio-speed') {
         const sp = Number(uiBtn.dataset.audioSpeed) || 1.0;
         state.bnSpeed = sp;
         settingsManager.save(state);
         eventBus.emit('toast', `Audio speed: ${sp}x`);
         if (state.audioState.isPlaying && state.audioState.activeId === 'page-translate') {
-          audioPlayer.speakBangla(state.lastPageAiPlainText, { id: 'page-translate', rateOverride: sp });
+          audioPlayer.speak(state.lastPageAiPlainText, state.targetLanguage || LANGUAGE_CODES.BN, { id: 'page-translate', rateOverride: sp });
         }
       } else if (act === 'speak-en') {
-        audioPlayer.speakEnglish(uiBtn.dataset.speakWord);
+        audioPlayer.speak(uiBtn.dataset.speakWord, uiBtn.dataset.lang || state.lastRenderedPageSourceLang || 'en', { id: 'page-vocab-item' });
       } else if (act === 'speak-bn') {
-        audioPlayer.toggleBangla(uiBtn.dataset.speakBn, { id: uiBtn.dataset.bnAudioId });
+        audioPlayer.speak(uiBtn.dataset.speakBn, state.targetLanguage || LANGUAGE_CODES.BN, { id: uiBtn.dataset.bnAudioId });
       } else if (act === 'save-vocab') {
         const item = state.lastRenderedPageVocab[parseInt(uiBtn.dataset.saveIdx, 10)];
         const pNum = parseInt(uiBtn.dataset.pageNum, 10) || state.currentPage;
@@ -304,16 +312,18 @@ export class TranslationUI {
             bangla: item.meaning || item.bangla,
             pos: item.pos || 'word',
             def: item.note || '',
+            sourceLanguage: state.lastRenderedPageSourceLang || state.sourceLanguage || 'en',
+            targetLanguage: state.targetLanguage || 'bn',
             contextSentence: `Page ${pNum} of ${state.pdfName}`
           });
         }
       } else if (act === 'speak-gist') {
         if (state.lastRenderedSummaryMeta?.englishGist) {
-          audioPlayer.speakEnglish(state.lastRenderedSummaryMeta.englishGist);
+          audioPlayer.speak(state.lastRenderedSummaryMeta.englishGist, 'en', { id: 'page-summary-gist' });
         }
       } else if (act === 'speak-summary-bn') {
         if (state.lastRenderedSummaryMeta?.summarySpeech) {
-          audioPlayer.toggleBangla(state.lastRenderedSummaryMeta.summarySpeech, { id: 'page-summary' });
+          audioPlayer.speak(state.lastRenderedSummaryMeta.summarySpeech, state.targetLanguage || LANGUAGE_CODES.BN, { id: 'page-summary' });
         }
       } else if (act === 'summary-prev' || act === 'summary-next') {
         const target = parseInt(uiBtn.dataset.targetPage, 10);
@@ -421,7 +431,6 @@ export class TranslationUI {
     this.els.sidebarLookupContent?.classList.remove('hidden');
 
     if (this.els.lookupSourceBadge) this.els.lookupSourceBadge.textContent = result.source;
-    if (this.els.sbWordTitle) this.els.sbWordTitle.textContent = result.english;
     if (this.els.sbPhonetic) {
       this.els.sbPhonetic.textContent = result.phonetic || '';
       this.els.sbPhonetic.classList.toggle('hidden', !result.phonetic);
@@ -435,8 +444,24 @@ export class TranslationUI {
     const tgtFont = result.fontStack || getFontStackForLanguage(result.targetLanguage);
 
     if (this.els.sbWordTitle) {
+      this.els.sbWordTitle.textContent = result.english;
+      this.els.sbWordTitle.classList.add('line-clamp-2');
       this.els.sbWordTitle.dir = srcDir;
       this.els.sbWordTitle.style.fontFamily = getFontStackForLanguage(result.sourceLanguage);
+      if (this.els.sbSelectionExpandBtn) {
+        this.els.sbSelectionExpandBtn.textContent = 'Show more';
+        const fallbackOverflow = String(result.english || '').length > 90;
+        this.els.sbSelectionExpandBtn.classList.toggle('hidden', !fallbackOverflow);
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            if (!this.els.sbWordTitle || !this.els.sbSelectionExpandBtn) return;
+            const overflows =
+              this.els.sbWordTitle.scrollHeight > this.els.sbWordTitle.clientHeight + 2 ||
+              String(result.english || '').length > 90;
+            this.els.sbSelectionExpandBtn.classList.toggle('hidden', !overflows);
+          });
+        }
+      }
     }
     if (this.els.sbBanglaLabel) {
       this.els.sbBanglaLabel.textContent = `${result.modeUsed === 'book-ai' ? '📖' : '⚡'} ${srcLabel ? `${srcLabel} → ` : ''}${tgtLabel}`;
@@ -484,6 +509,17 @@ export class TranslationUI {
       this.els.sbExampleWrapper.classList.add('hidden');
     }
 
+    if (this.els.sbSpeakBtn) {
+      const srcTtsOk = getRegistryEntry(result.sourceLanguage || 'en')?.tts?.supported !== false;
+      this.els.sbSpeakBtn.disabled = !srcTtsOk;
+      this.els.sbSpeakBtn.title = srcTtsOk ? 'Listen Source Pronunciation' : 'TTS unavailable for this language';
+    }
+    if (this.els.sbSpeakBnBtn) {
+      const tgtTtsOk = getRegistryEntry(result.targetLanguage || 'bn')?.tts?.supported !== false;
+      this.els.sbSpeakBnBtn.disabled = !tgtTtsOk;
+      this.els.sbSpeakBnBtn.title = tgtTtsOk ? 'Listen Translation' : 'TTS unavailable for this language';
+    }
+
     this.renderRecentHistory();
 
     if (showTooltip || !this.els.floatingTooltip?.classList.contains('hidden')) {
@@ -491,16 +527,37 @@ export class TranslationUI {
     }
 
     if (stateManager.getState().bnAutoPlay && result.bangla && !result.sameLanguageSkipped) {
-      if (result.targetLanguage === LANGUAGE_CODES.EN) audioPlayer.speakEnglish(result.bangla);
-      else audioPlayer.speakBangla(result.bangla, { id: showTooltip ? 'tooltip-lookup' : 'sidebar-lookup' });
+      audioPlayer.speak(result.bangla, result.targetLanguage || LANGUAGE_CODES.BN, {
+        id: showTooltip ? 'tooltip-lookup' : 'sidebar-lookup'
+      });
     }
   }
 
   renderTooltip(result) {
+    stateManager.getState().ui.tooltipVisible = true;
     this.els.ttLoadingBox?.classList.add('hidden');
     this.els.ttErrorCard?.classList.add('hidden');
     this.els.ttResultBox?.classList.remove('hidden');
     this.els.floatingTooltip?.classList.remove('hidden');
+
+    if (this.els.ttSpeakBtn) {
+      const srcTtsOk = getRegistryEntry(result.sourceLanguage || 'en')?.tts?.supported !== false;
+      this.els.ttSpeakBtn.disabled = !srcTtsOk;
+      this.els.ttSpeakBtn.title = srcTtsOk ? 'Listen Source' : 'TTS unavailable for this language';
+    }
+    if (this.els.ttSpeakBnBtn) {
+      const tgtTtsOk = getRegistryEntry(result.targetLanguage || 'bn')?.tts?.supported !== false;
+      this.els.ttSpeakBnBtn.disabled = !tgtTtsOk;
+      this.els.ttSpeakBnBtn.title = tgtTtsOk ? 'Listen Translation' : 'TTS unavailable for this language';
+    }
+    if (this.els.ttToggleLiteralBtn) {
+      const instantOk = aiProvider.checkPairCapability(result.sourceLanguage, result.targetLanguage, 'basic').supported;
+      this.els.ttToggleLiteralBtn.disabled = result.modeUsed === 'book-ai' && !instantOk;
+      this.els.ttToggleLiteralBtn.title =
+        result.modeUsed === 'book-ai' && !instantOk
+          ? 'Instant mode is unavailable for this language pair'
+          : '';
+    }
 
     const srcDir = getTextDirection(result.sourceLanguage);
     const tgtDir = result.direction || getTextDirection(result.targetLanguage);
@@ -564,6 +621,7 @@ export class TranslationUI {
   }
 
   hideTooltip() {
+    stateManager.getState().ui.tooltipVisible = false;
     if (stateManager.getState().audioState.activeId === 'tooltip-lookup') {
       audioPlayer.stop();
     }
@@ -727,12 +785,15 @@ export class TranslationUI {
 
   renderPageAiResult({ action, pageNum, sourceLanguage, targetLanguage, data }) {
     const state = stateManager.getState();
+    state.lastRenderedPageSourceLang = sourceLanguage || state.sourceLanguage || 'en';
     this.els.pageAiLoading?.classList.add('hidden');
     this.els.pageAiOutputContainer?.classList.remove('hidden');
 
     const tgtDir = getTextDirection(targetLanguage);
     const tgtFont = getFontStackForLanguage(targetLanguage);
     const pairTag = sourceLanguage ? `${sourceLanguage} → ${targetLanguage}` : targetLanguage;
+    const tgtTtsOk = getRegistryEntry(targetLanguage)?.tts?.supported !== false;
+    const srcTtsOk = getRegistryEntry(sourceLanguage || 'en')?.tts?.supported !== false;
 
     if (action === 'translate') {
       const paragraphs = data?.paragraphs || [];
@@ -741,11 +802,12 @@ export class TranslationUI {
         <div class="bg-gradient-to-b from-zinc-950 to-zinc-900/80 border border-emerald-500/25 rounded-2xl p-4 space-y-3">
           <div class="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
             <span class="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">📖 Page ${pageNum} (${escapeHtml(pairTag)})</span>
-            <button data-page-ui-action="toggle-page-audio" data-bn-audio-id="page-translate" data-idle-label="▶ Listen" data-stop-label="⏹ Stop" class="px-2.5 py-1 rounded-lg bg-emerald-600/25 text-emerald-200 border border-emerald-500/40 text-[11px] font-semibold">
+            <button data-page-ui-action="toggle-page-audio" data-bn-audio-id="page-translate" data-idle-label="▶ Listen" data-stop-label="⏹ Stop" ${tgtTtsOk ? '' : 'disabled title="TTS unavailable for target language"'} class="px-2.5 py-1 rounded-lg bg-emerald-600/25 text-emerald-200 border border-emerald-500/40 text-[11px] font-semibold disabled:opacity-35 disabled:cursor-not-allowed">
               <span class="bn-audio-label">▶ Listen</span>
             </button>
           </div>
           ${data?.sameLanguageNotice ? '<p class="text-[11px] text-amber-300">Source matches target language; showing original text.</p>' : ''}
+          ${data?.chunkCount > 1 ? `<p class="text-[11px] text-sky-300">Long page translated cleanly across ${data.chunkCount} sentence chunks.</p>` : ''}
           ${data?.title ? `<h4 dir="${tgtDir}" style="font-family: ${escapeHtml(tgtFont)}" class="text-base font-bold text-white">${escapeHtml(data.title)}</h4>` : ''}
           <div dir="${tgtDir}" style="--bn-font-size: ${state.bnFontSize}px; font-family: ${escapeHtml(tgtFont)}" class="bn-book-prose logical-prose text-zinc-100">
             ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
@@ -763,9 +825,9 @@ export class TranslationUI {
               (w, idx) => `
             <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-1">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-sm font-bold text-white">${escapeHtml(w.word)}</span>
+                <span dir="${getTextDirection(sourceLanguage)}" class="text-sm font-bold text-white">${escapeHtml(w.word)}</span>
                 <div class="flex items-center gap-1">
-                  <button data-page-ui-action="speak-en" data-speak-word="${escapeHtml(w.word)}" class="p-1 rounded bg-zinc-900 text-sky-400"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
+                  <button data-page-ui-action="speak-en" data-speak-word="${escapeHtml(w.word)}" data-lang="${escapeHtml(sourceLanguage || 'en')}" ${srcTtsOk ? '' : 'disabled title="TTS unavailable for source language"'} class="p-1 rounded bg-zinc-900 text-sky-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
                   <button data-page-ui-action="save-vocab" data-save-idx="${idx}" data-page-num="${pageNum}" class="p-1 rounded bg-zinc-900 text-amber-400"><i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i></button>
                 </div>
               </div>
@@ -786,7 +848,7 @@ export class TranslationUI {
         <div class="bg-zinc-950 border border-sky-500/25 rounded-2xl p-4 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[10px] uppercase tracking-wider text-sky-400 font-semibold">📝 Page ${pageNum} Summary (${escapeHtml(pairTag)})</span>
-            <button data-page-ui-action="speak-summary-bn" data-bn-audio-id="page-summary" data-idle-label="Listen" data-stop-label="Stop" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+            <button data-page-ui-action="speak-summary-bn" data-bn-audio-id="page-summary" data-idle-label="Listen" data-stop-label="Stop" ${tgtTtsOk ? '' : 'disabled title="TTS unavailable for target language"'} class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold disabled:opacity-35 disabled:cursor-not-allowed">
               <span class="bn-audio-label">Listen</span>
             </button>
           </div>

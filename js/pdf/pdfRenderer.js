@@ -24,6 +24,7 @@ export class PdfRenderer {
     this.canvasPool = [];
     this.pageObserver = null;
     this.scrollTrackingObserver = null;
+    this.ocrOverlays = new Map(); // pageNum -> { text, dir } preserved across canvas eviction
   }
 
   bindElements({ containerEl, viewportEl }) {
@@ -73,8 +74,13 @@ export class PdfRenderer {
           const oldCanvas = wrapper.querySelector('canvas');
           if (oldCanvas) this.releaseCanvas(oldCanvas);
           const badge = wrapper.querySelector('.pdf-page-badge');
+          const overlay = wrapper.querySelector('.ocrTextOverlay');
+          if (overlay && overlay.textContent) {
+            this.ocrOverlays.set(pageNum, { text: overlay.textContent, dir: overlay.dir || 'ltr' });
+          }
           wrapper.innerHTML = '';
           wrapper.classList.add('pdf-page-skeleton');
+          if (overlay) wrapper.appendChild(overlay);
           if (badge) wrapper.appendChild(badge);
           perfMonitor.metrics.evictedCanvases += 1;
         }
@@ -84,7 +90,12 @@ export class PdfRenderer {
   }
 
   attachOcrOverlay(pageNum, text) {
-    if (!this.containerEl || !text) return;
+    if (!text) return;
+    const det = detectTextLanguage(text, { level: 'page' });
+    const dir = getTextDirection(det.language);
+    this.ocrOverlays.set(pageNum, { text, dir });
+
+    if (!this.containerEl) return;
     const wrapper = this.containerEl.querySelector(`.pdf-page-wrapper[data-page-number="${pageNum}"]`);
     if (!wrapper) return;
     let overlay = wrapper.querySelector('.ocrTextOverlay');
@@ -94,8 +105,7 @@ export class PdfRenderer {
       wrapper.appendChild(overlay);
     }
     overlay.textContent = text;
-    const det = detectTextLanguage(text, { level: 'page' });
-    overlay.dir = getTextDirection(det.language);
+    overlay.dir = dir;
   }
 
   enqueuePage(pageNum, wrapper, gen = this.renderGeneration) {
@@ -163,14 +173,41 @@ export class PdfRenderer {
     const firstPage = await state.pdfDoc.getPage(1);
     if (gen !== this.renderGeneration) return;
     const defaultViewport = firstPage.getViewport({ scale: state.scale });
+    if (typeof firstPage.cleanup === 'function') {
+      try {
+        firstPage.cleanup();
+      } catch {
+        // Ignore
+      }
+    }
+
+    // Pre-measure per-page dimensions (up to 60 pages synchronously) to prevent mixed portrait/landscape scroll jumps
+    const pageViewports = new Map();
+    pageViewports.set(1, { width: Math.floor(defaultViewport.width), height: Math.floor(defaultViewport.height) });
+    const premeasureCount = Math.min(state.totalPages, 60);
+    for (let pageNum = 2; pageNum <= premeasureCount; pageNum++) {
+      if (gen !== this.renderGeneration) return;
+      try {
+        const p = await state.pdfDoc.getPage(pageNum);
+        const vp = p.getViewport({ scale: state.scale });
+        pageViewports.set(pageNum, { width: Math.floor(vp.width), height: Math.floor(vp.height) });
+        if (typeof p.cleanup === 'function') p.cleanup();
+      } catch {
+        // Fallback to Page 1 viewport
+      }
+    }
 
     const fragment = document.createDocumentFragment();
     for (let pageNum = 1; pageNum <= state.totalPages; pageNum++) {
+      const dims = pageViewports.get(pageNum) || {
+        width: Math.floor(defaultViewport.width),
+        height: Math.floor(defaultViewport.height)
+      };
       const wrapper = document.createElement('div');
       wrapper.className = 'pdf-page-wrapper pdf-page-skeleton';
       wrapper.dataset.pageNumber = String(pageNum);
-      wrapper.style.width = `${Math.floor(defaultViewport.width)}px`;
-      wrapper.style.height = `${Math.floor(defaultViewport.height)}px`;
+      wrapper.style.width = `${dims.width}px`;
+      wrapper.style.height = `${dims.height}px`;
 
       const badge = document.createElement('div');
       badge.className =
@@ -297,8 +334,9 @@ export class PdfRenderer {
       wrapper.appendChild(textLayerDiv);
       if (badge) wrapper.appendChild(badge);
 
-      if (orderedText.length > 0 && typeof pdfjsLib !== 'undefined') {
-        await pdfjsLib.renderTextLayer({
+      const pdfjs = typeof globalThis !== 'undefined' ? globalThis.pdfjsLib : null;
+      if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
+        await pdfjs.renderTextLayer({
           textContentSource: textContent,
           container: textLayerDiv,
           viewport,
@@ -307,17 +345,24 @@ export class PdfRenderer {
       }
 
       if (!usability.isUsable) {
-        const res = resolveOcrModel(state.ocr.languageConfig || 'auto', {
+        const preservedOverlay = this.ocrOverlays.get(pageNum);
+        const stateMetaText = state.ocr?.pageMetadata?.[pageNum]?.text;
+        const docKey = state.documentId || state.pdfName || 'doc';
+        const pref = state.ocr?.languageConfig || state.ocrLanguage || 'auto';
+        const res = resolveOcrModel(pref, {
           sourceLanguage: state.sourceLanguage,
-          detectedPageLanguage: state.detectedDocLanguage?.perPage?.[pageNum] || state.detectedDocLanguage
+          detectedPageLanguage: state.detectedDocLanguage?.perPage?.[pageNum] || (state.detectedDocLanguage?.isMixed ? null : state.detectedDocLanguage)
         });
-        const cachedOcr = res.traineddata
-          ? await ocrCache.get(state.pdfName, pageNum, res.traineddata)
-          : null;
-        if (cachedOcr?.text && gen === this.renderGeneration) {
-          this.attachOcrOverlay(pageNum, cachedOcr.text);
+        let restoredText = preservedOverlay?.text || stateMetaText || '';
+        if (!restoredText) {
+          const cachedOcr =
+            (pref === 'auto' && (await ocrCache.get(docKey, pageNum, 'auto', state.pdfName))) ||
+            (res.traineddata && (await ocrCache.get(docKey, pageNum, res.traineddata, state.pdfName)));
+          restoredText = cachedOcr?.text || '';
+        }
+        if (restoredText && gen === this.renderGeneration) {
+          this.attachOcrOverlay(pageNum, restoredText);
         } else {
-          // Notify OCR / UI that this visible page has insufficient native text
           eventBus.emit('pdf:scannedPageDetected', { pageNum, reason: usability.reason });
         }
       }
@@ -342,12 +387,17 @@ export class PdfRenderer {
     }
   }
 
+  clearOverlays() {
+    this.ocrOverlays.clear();
+  }
+
   cleanup() {
     this.cancelAllTasks();
     if (this.pageObserver) this.pageObserver.disconnect();
     if (this.scrollTrackingObserver) this.scrollTrackingObserver.disconnect();
     this.canvasPool.length = 0;
     this.renderedPages.clear();
+    this.ocrOverlays.clear();
   }
 }
 

@@ -1,18 +1,19 @@
 /**
- * BoiPoka Studio v8 — Lazy Reusable Tesseract.js v5 Worker Wrapper
- * Uses pinned Tesseract.js v5.1.1 APIs and validates models against ocrCapabilityMatrix.
+ * BoiPoka Studio v9 — Lazy Reusable Tesseract.js v5 Worker Wrapper
+ * Uses bundled tesseract.js ESM + same-origin worker/WASM core assets (/vendor/tesseract/*),
+ * while keeping .traineddata.gz language packs on-demand lazy-fetched & cached by Tesseract.
  */
 
 import { AppError, ERROR_CATEGORIES } from '../core/errorHandler.js';
 import { perfMonitor } from '../utils/performance.js';
-import { OCR_ENGINE_VERSION, isVerifiedTraineddata } from './ocrCapabilityMatrix.js';
+import { isVerifiedTraineddata } from './ocrCapabilityMatrix.js';
 
 export class OcrWorkerWrapper {
   constructor() {
     this.worker = null;
     this.workerPromise = null;
     this.currentLang = null;
-    this.scriptLoaded = false;
+    this.tesseractModule = null;
     this.modelStatus = new Map(); // traineddata -> 'unloaded' | 'loading' | 'ready' | 'failed'
   }
 
@@ -30,32 +31,20 @@ export class OcrWorkerWrapper {
     return normalized;
   }
 
-  loadTesseractScript() {
-    if (this.scriptLoaded && typeof window !== 'undefined' && typeof window.Tesseract !== 'undefined') {
-      return Promise.resolve();
+  async loadTesseractModule() {
+    if (this.tesseractModule) return this.tesseractModule;
+    try {
+      const mod = await import('tesseract.js');
+      this.tesseractModule = mod?.createWorker ? mod : mod?.default || mod;
+      return this.tesseractModule;
+    } catch {
+      throw new AppError({
+        category: ERROR_CATEGORIES.OCR_FAILURE,
+        code: 'OCR_SCRIPT_LOAD_FAILED',
+        message: 'Failed to load bundled Tesseract.js OCR engine.',
+        userMessage: 'Could not initialize the local OCR engine. Please reload and retry.'
+      });
     }
-    if (typeof document === 'undefined') {
-      return Promise.reject(new Error('Tesseract.js browser script requires a DOM environment.'));
-    }
-    return new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = `https://cdn.jsdelivr.net/npm/tesseract.js@${OCR_ENGINE_VERSION}/dist/tesseract.min.js`;
-      script.async = true;
-      script.onload = () => {
-        this.scriptLoaded = true;
-        resolve();
-      };
-      script.onerror = () =>
-        reject(
-          new AppError({
-            category: ERROR_CATEGORIES.OCR_FAILURE,
-            code: 'OCR_SCRIPT_LOAD_FAILED',
-            message: 'Failed to load Tesseract.js OCR library.',
-            userMessage: 'Could not load the OCR engine from CDN. Check internet connectivity and retry.'
-          })
-        );
-      document.head.appendChild(script);
-    });
   }
 
   async ensureWorker(langConfig = 'eng', onProgress = null) {
@@ -78,9 +67,14 @@ export class OcrWorkerWrapper {
     this.workerPromise = (async () => {
       const initStart = performance.now();
       try {
-        await this.loadTesseractScript();
-        const worker = await window.Tesseract.createWorker(targetLang, 1, {
-          workerBlobURL: true,
+        const tess = await this.loadTesseractModule();
+        const origin = typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+          ? window.location.origin
+          : '';
+        const worker = await tess.createWorker(targetLang, 1, {
+          workerPath: `${origin}/vendor/tesseract/worker.min.js`,
+          corePath: `${origin}/vendor/tesseract`,
+          workerBlobURL: false,
           logger: (m) => {
             if (typeof onProgress === 'function' && m?.status) {
               onProgress({

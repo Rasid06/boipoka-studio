@@ -301,20 +301,53 @@ export class MigrationManager {
         wordsMigrated += 1;
       }
 
-      // 3. Migrate v6 reading progress
       const progressMap = readJson(this.storage, LEGACY_V6_STORAGE_KEYS.PROGRESS);
       if (progressMap && typeof progressMap === 'object') {
+        const metaRows = await this.idb.getAll(IDB_STORES.PDF_METADATA);
+        const nameCounts = new Map();
+        for (const r of metaRows) {
+          const fname = r.value?.fileName;
+          if (fname) nameCounts.set(fname, (nameCounts.get(fname) || 0) + 1);
+        }
+
         for (const [pdfName, pageNum] of Object.entries(progressMap)) {
           const parsedPage = parseInt(pageNum, 10);
-          if (pdfName && Number.isFinite(parsedPage) && parsedPage >= 1) {
-            const existingProg = await this.idb.get(IDB_STORES.READING_PROGRESS, pdfName);
-            if (!existingProg) {
-              await this.idb.put(IDB_STORES.READING_PROGRESS, pdfName, {
-                pageNum: parsedPage,
-                updatedAt: Date.now()
-              });
-              progressMigrated += 1;
-            }
+          if (!pdfName || !Number.isFinite(parsedPage) || parsedPage < 1) continue;
+          const isAmbiguous = (nameCounts.get(pdfName) || 0) > 1;
+          const existingProg = await this.idb.get(IDB_STORES.READING_PROGRESS, pdfName);
+          if (!existingProg) {
+            await this.idb.put(IDB_STORES.READING_PROGRESS, pdfName, {
+              pageNum: parsedPage,
+              legacyFileName: pdfName,
+              ambiguous: isAmbiguous,
+              updatedAt: Date.now()
+            });
+            progressMigrated += 1;
+          }
+        }
+      }
+
+      // Flag any existing filename-keyed readingProgress entries whose filename appears in >1 pdfMetadata doc
+      const allMetaForAudit = await this.idb.getAll(IDB_STORES.PDF_METADATA);
+      const allProgForAudit = await this.idb.getAll(IDB_STORES.READING_PROGRESS);
+      const metaByFileName = new Map();
+      for (const m of allMetaForAudit) {
+        const fn = m.value?.fileName;
+        if (!fn) continue;
+        if (!metaByFileName.has(fn)) metaByFileName.set(fn, []);
+        metaByFileName.get(fn).push(m.value);
+      }
+      for (const p of allProgForAudit) {
+        // Legacy keys are plain filenames rather than 64-char SHA-256 hex IDs
+        const isShaKey = /^[a-f0-9]{64}$/i.test(p.key);
+        if (!isShaKey && p.value && !p.value.ambiguous) {
+          const matches = metaByFileName.get(p.key) || [];
+          if (matches.length > 1) {
+            await this.idb.put(IDB_STORES.READING_PROGRESS, p.key, {
+              ...p.value,
+              ambiguous: true,
+              quarantinedReason: 'multiple-pdfs-same-filename'
+            });
           }
         }
       }

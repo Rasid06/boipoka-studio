@@ -68,8 +68,14 @@ export function buildDiagnosticHint(httpStatus, apiStatusStr, message) {
   if (httpStatus === 401 || httpStatus === 403 || combined.includes('UNAUTHENTICATED') || combined.includes('PERMISSION_DENIED')) {
     return 'Server-side AI provider credentials were rejected. Check GEMINI_API_KEY on the backend server.';
   }
+  if (httpStatus === 413 || combined.includes('PAYLOAD_TOO_LARGE') || combined.includes('TOKEN_LIMIT')) {
+    return 'Input text is too large for a single AI request. Select a smaller passage or retry.';
+  }
+  if (httpStatus === 504 || combined.includes('UPSTREAM_TIMEOUT')) {
+    return 'AI request timed out on the server. Retry shortly or switch to a faster model / Instant mode.';
+  }
   if (httpStatus === 404 || combined.includes('NOT_FOUND')) {
-    return 'Selected AI model ID is unavailable. Open Settings and switch to "gemini-3.5-flash-lite" or sync models.';
+    return 'Selected AI model ID is unavailable. Open Settings and switch to "gemini-3.5-flash-lite" or click Fetch Models.';
   }
   if (httpStatus === 429 || combined.includes('RESOURCE_EXHAUSTED') || combined.includes('RATE_LIMIT')) {
     return 'Rate limit or API quota reached. Wait briefly and retry, or switch to Instant fallback mode.';

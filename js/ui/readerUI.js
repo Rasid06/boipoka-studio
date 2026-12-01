@@ -20,7 +20,9 @@ export class ReaderUI {
     this.tapGesture = { startX: 0, startY: 0, startTime: 0, moved: false, multiTouch: false };
     this.scrollFpsMonitor = { active: false, rafId: null, stopTimer: null, lastTs: 0, frames: 0, startTs: 0 };
     this.lastViewportWidth = window.innerWidth;
+    this.lastContainerWidth = 0;
     this.resizeFitTimer = null;
+    this.viewportResizeObserver = null;
 
     this.els = {
       docTitleLabel: document.getElementById('docTitleLabel'),
@@ -58,7 +60,7 @@ export class ReaderUI {
     ocrManager.configureHandlers({
       extractNativePageTextFn: (p, opts) => {
         const s = stateManager.getState();
-        return textExtractor.extractPage(s.pdfDoc, s.pdfName, p, opts);
+        return textExtractor.extractPage(s.pdfDoc, s.documentId || s.pdfName, p, opts);
       },
       attachOverlayFn: (p, text) => pdfRenderer.attachOcrOverlay(p, text)
     });
@@ -71,9 +73,7 @@ export class ReaderUI {
     const onFile = (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => pdfManager.loadFromArrayBuffer(ev.target.result, file.name);
-      reader.readAsArrayBuffer(file);
+      pdfManager.loadFromFile(file);
       e.target.value = '';
     };
     this.els.pdfFileInput?.addEventListener('change', onFile);
@@ -104,12 +104,8 @@ export class ReaderUI {
       dragDepth = 0;
       this.els.dragOverlay?.classList.add('hidden');
       const file = e.dataTransfer?.files?.[0];
-      if (file && file.type === 'application/pdf') {
-        const reader = new FileReader();
-        reader.onload = (ev) => pdfManager.loadFromArrayBuffer(ev.target.result, file.name);
-        reader.readAsArrayBuffer(file);
-      } else if (file) {
-        eventBus.emit('toast', 'Please drop a valid .pdf file');
+      if (file) {
+        pdfManager.loadFromFile(file);
       }
     });
 
@@ -267,14 +263,30 @@ export class ReaderUI {
       }
     });
 
+    // Auto-fit PDF pages cleanly whenever container dimensions change (window resize, rotation, sidebar toggle/resize)
+    if (typeof ResizeObserver !== 'undefined' && this.els.readerViewport) {
+      this.lastContainerWidth = this.els.readerViewport.clientWidth || 0;
+      this.viewportResizeObserver = new ResizeObserver((entries) => {
+        if (!stateManager.getState().pdfDoc) return;
+        const nextWidth = entries?.[0]?.contentRect?.width ?? this.els.readerViewport?.clientWidth ?? 0;
+        if (!nextWidth || Math.abs(nextWidth - this.lastContainerWidth) < 14) return;
+        this.lastContainerWidth = nextWidth;
+        clearTimeout(this.resizeFitTimer);
+        this.resizeFitTimer = setTimeout(() => {
+          if (stateManager.getState().pdfDoc) pageManager.fitToWidth();
+        }, 160);
+      });
+      this.viewportResizeObserver.observe(this.els.readerViewport);
+    }
+
     window.addEventListener('resize', () => {
       if (!stateManager.getState().pdfDoc) return;
       const w = window.innerWidth;
-      if (Math.abs(w - this.lastViewportWidth) > 40) {
+      if (Math.abs(w - this.lastViewportWidth) > 32) {
         this.lastViewportWidth = w;
-        if (w < 900) {
+        if (!this.viewportResizeObserver) {
           clearTimeout(this.resizeFitTimer);
-          this.resizeFitTimer = setTimeout(() => pageManager.fitToWidth(), 220);
+          this.resizeFitTimer = setTimeout(() => pageManager.fitToWidth(), 180);
         }
       }
     });
@@ -333,8 +345,8 @@ export class ReaderUI {
     const active = stateManager.getState().tapWordMode;
     if (!this.els.tapWordModeBtn) return;
     this.els.tapWordModeBtn.className = active
-      ? 'inline-flex items-center gap-1 px-2.5 py-1.5 md:py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 text-[11px] sm:text-xs font-semibold transition whitespace-nowrap'
-      : 'inline-flex items-center gap-1 px-2.5 py-1.5 md:py-1 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-400 border border-zinc-700/70 text-[11px] sm:text-xs font-medium transition whitespace-nowrap';
+      ? 'inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition whitespace-nowrap'
+      : 'inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-200 text-[11px] font-medium transition whitespace-nowrap';
   }
 
   _showTapRipple(x, y) {

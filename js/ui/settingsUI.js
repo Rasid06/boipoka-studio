@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from '../api/apiClient.js';
+import { DEFAULT_USER_SETTINGS } from '../config/appConfig.js';
 import { PRESET_MODELS } from '../config/constants.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
@@ -169,7 +170,10 @@ export class SettingsUI {
     const banner = this.els.backendBanner;
 
     if (dot) {
-      if (bs.available && bs.configured) {
+      if (bs.waking) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+        dot.title = bs.message;
+      } else if (bs.available && bs.configured) {
         dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] shrink-0';
         dot.title = bs.message;
       } else if (bs.available && !bs.configured) {
@@ -182,7 +186,11 @@ export class SettingsUI {
     }
 
     if (banner) {
-      if (bs.available && bs.configured) {
+      if (bs.waking) {
+        banner.className = 'p-3 rounded-xl bg-amber-950/40 border border-amber-500/35 text-xs text-amber-100 space-y-1';
+        banner.innerHTML = `<div class="font-semibold text-amber-300">⏳ Waking Up Backend Server...</div>
+          <p class="text-[11px] text-amber-100/90">${escapeHtml(bs.message || 'Render free-tier instance is waking up; this may take up to 50 seconds.')}</p>`;
+      } else if (bs.available && bs.configured) {
         banner.className = 'p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/35 text-xs text-emerald-100 space-y-1';
         banner.innerHTML = `<div class="font-semibold text-emerald-300">🔒 Secure Server-Side AI Proxy Active</div>
           <p class="text-[11px] text-emerald-100/80">Provider: <span class="font-mono">${escapeHtml(bs.provider)}</span> • Keys remain safely on the server (.env).</p>`;
@@ -224,8 +232,8 @@ export class SettingsUI {
     if (!card) return;
     const selectedModel =
       this.els.modelSelect?.value === 'custom'
-        ? normalizeModelId(this.els.customModelInput?.value) || 'gemini-3.5-flash-lite'
-        : normalizeModelId(this.els.modelSelect?.value) || 'gemini-3.5-flash-lite';
+        ? normalizeModelId(this.els.customModelInput?.value) || DEFAULT_USER_SETTINGS.model
+        : normalizeModelId(this.els.modelSelect?.value) || DEFAULT_USER_SETTINGS.model;
 
     card.classList.remove('hidden');
     card.className = 'mt-3 rounded-xl p-3 text-xs bg-zinc-950 border border-sky-500/35 text-sky-200';

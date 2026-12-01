@@ -10,6 +10,7 @@ import {
   getRegistryEntry,
   isSupportedLanguageChoice
 } from '../config/languageRegistry.js';
+import { isVerifiedTraineddata } from '../ocr/ocrCapabilityMatrix.js';
 import { normalizeModelId, safeStorageGet, safeStorageSet } from '../utils/helpers.js';
 import { IDB_STORES, indexedDBManager } from './indexedDBManager.js';
 
@@ -18,6 +19,17 @@ const VALID_PROFILES = new Set([
   TRANSLATION_PROFILES.HIGH_ACCURACY,
   TRANSLATION_PROFILES.LITERARY
 ]);
+
+const SAFE_MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{1,80}$/i;
+const DEPRECATED_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite']);
+
+function sanitizeModelPreference(rawModel) {
+  const norm = normalizeModelId(rawModel);
+  if (!norm || !SAFE_MODEL_ID_RE.test(norm) || DEPRECATED_MODELS.has(norm.toLowerCase())) {
+    return DEFAULT_USER_SETTINGS.model;
+  }
+  return norm;
+}
 
 export function sanitizePreferences(raw = {}) {
   const rawSrc = String(raw.sourceLanguage || DEFAULT_USER_SETTINGS.sourceLanguage).trim();
@@ -52,12 +64,18 @@ export function sanitizePreferences(raw = {}) {
         ? TRANSLATION_PROFILES.STANDARD
         : DEFAULT_USER_SETTINGS.translationProfile;
 
+  const rawOcr = String(raw.ocrLanguage || raw.ocr?.languageConfig || DEFAULT_USER_SETTINGS.ocrLanguage).trim();
+  const ocrLanguage =
+    rawOcr === 'auto' || rawOcr.startsWith('unsupported:') || isVerifiedTraineddata(rawOcr)
+      ? rawOcr
+      : DEFAULT_USER_SETTINGS.ocrLanguage;
+
   return {
     sourceLanguage: isSupportedLanguageChoice(src) ? src : DEFAULT_USER_SETTINGS.sourceLanguage,
     sourceVariant,
     targetLanguage: tgt,
     targetVariant,
-    ocrLanguage: String(raw.ocrLanguage || DEFAULT_USER_SETTINGS.ocrLanguage),
+    ocrLanguage,
     translationProfile: profile,
     translationMode: raw.translationMode === 'basic' || raw.engineMode === 'basic' ? 'basic' : 'book-ai',
     literaryStyle: ['literary', 'accessible', 'academic'].includes(raw.literaryStyle || raw.tone)
@@ -67,8 +85,11 @@ export function sanitizePreferences(raw = {}) {
       ? raw.thinkingSpeed
       : DEFAULT_USER_SETTINGS.thinkingSpeed,
     enableAsyncQc: typeof raw.enableAsyncQc === 'boolean' ? raw.enableAsyncQc : DEFAULT_USER_SETTINGS.enableAsyncQc,
-    model: normalizeModelId(raw.model) || DEFAULT_USER_SETTINGS.model,
-    customModel: normalizeModelId(raw.customModel || ''),
+    model: sanitizeModelPreference(raw.model),
+    customModel:
+      raw.customModel && !UNVERIFIED_PLACEHOLDER_MODEL_RE.test(normalizeModelId(raw.customModel))
+        ? normalizeModelId(raw.customModel)
+        : '',
     theme: ['light', 'sepia', 'dark'].includes(raw.theme || raw.paperTheme)
       ? raw.theme || raw.paperTheme
       : DEFAULT_USER_SETTINGS.theme,
@@ -78,6 +99,15 @@ export function sanitizePreferences(raw = {}) {
     bnAutoPlay: Boolean(raw.bnAutoPlay),
     backendBaseUrl: String(raw.backendBaseUrl || DEFAULT_USER_SETTINGS.backendBaseUrl).replace(/\/+$/, '') || '/api'
   };
+}
+
+export function applyPreferencesToState(state, prefs) {
+  const clean = sanitizePreferences(prefs);
+  Object.assign(state, clean);
+  if (state.ocr && typeof state.ocr === 'object') {
+    state.ocr.languageConfig = clean.ocrLanguage;
+  }
+  return clean;
 }
 
 export const settingsManager = {
@@ -102,6 +132,12 @@ export const settingsManager = {
 
   async save(prefs) {
     const clean = sanitizePreferences(prefs);
+    if (prefs && typeof prefs === 'object') {
+      prefs.ocrLanguage = clean.ocrLanguage;
+      if (prefs.ocr && typeof prefs.ocr === 'object') {
+        prefs.ocr.languageConfig = clean.ocrLanguage;
+      }
+    }
     safeStorageSet(V8_STORAGE_KEYS.PREFS, JSON.stringify(clean));
     await indexedDBManager.put(IDB_STORES.USER_PREFERENCES, 'user_prefs', clean);
     return clean;

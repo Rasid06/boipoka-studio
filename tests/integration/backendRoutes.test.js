@@ -1,9 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createApp } from '../../backend/server.js';
+import { ApiClient } from '../../js/api/apiClient.js';
+import { eventBus } from '../../js/core/eventBus.js';
+import { stateManager } from '../../js/core/stateManager.js';
+import { AiAbuseGuard } from '../../backend/middleware/abuseControl.js';
 import { sanitizePublicError } from '../../backend/routes/aiRoutes.js';
+import { createApp } from '../../backend/server.js';
 import { buildThinkingConfig, GeminiServerService } from '../../backend/services/geminiService.js';
+
+async function withServer(overrides = {}, fn) {
+  const { app, abuseGuard } = createApp({
+    port: 9876,
+    sessionSecret: 'test-session-secret-0123456789abcdef',
+    ...overrides
+  });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    return await fn({ baseUrl, abuseGuard });
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function makeMockProvider(mockImpl = {}) {
+  const svc = new GeminiServerService({
+    apiKey: mockImpl.apiKey !== undefined ? mockImpl.apiKey : 'test-mock-key-never-called-live',
+    timeoutMs: mockImpl.timeoutMs || 1500,
+    maxOutputTokens: mockImpl.maxOutputTokens || 512,
+    fetchImpl:
+      mockImpl.fetchImpl ||
+      (async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        assert.ok(body.generationConfig.maxOutputTokens <= 512);
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'নূর-ই-চশম' }] } }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+  });
+  return { name: 'gemini', service: svc };
+}
 
 test('GeminiServerService refuses requests cleanly when GEMINI_API_KEY is missing', async () => {
   const svc = new GeminiServerService({ apiKey: '' });
@@ -32,32 +76,359 @@ test('sanitizePublicError redacts secrets and masks internal 500 stack details',
   assert.equal(internalErr.message, 'Unexpected server error processing AI request.');
 });
 
-test('buildThinkingConfig adapts cleanly across Gemini 2.5, 3.x, and 4 models', () => {
+test('buildThinkingConfig uses verified Gemini 2.5 GA models and omits unverified placeholders', () => {
   assert.deepEqual(buildThinkingConfig('gemini-2.5-flash', 'fast'), { thinkingBudget: 0 });
-  assert.deepEqual(buildThinkingConfig('gemini-3.5-flash-lite', 'fast'), { thinkingLevel: 'minimal' });
-  assert.deepEqual(buildThinkingConfig('gemini-4-hydrogen', 'balanced'), { thinkingLevel: 'low' });
+  assert.deepEqual(buildThinkingConfig('gemini-2.5-flash-lite', 'balanced'), { thinkingBudget: 1024 });
+  assert.deepEqual(buildThinkingConfig('gemini-2.5-pro', 'fast'), { thinkingBudget: 128 });
+  assert.equal(buildThinkingConfig('gemini-3.5-flash-lite', 'fast'), null);
   assert.equal(buildThinkingConfig('text-embedding-004', 'fast'), null);
 });
 
-test('createApp permits same-origin crossorigin requests while rejecting untrusted origins', async () => {
-  const { app } = createApp({ port: 9876 });
-  const server = await new Promise((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+test('valid request works and issues signed HttpOnly anonymous session cookie', async () => {
+  await withServer({ providerEntry: makeMockProvider() }, async ({ baseUrl }) => {
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const setCookie = healthRes.headers.get('set-cookie') || '';
+    assert.ok(setCookie.includes('bp_anon_sid='));
+    assert.ok(/HttpOnly/i.test(setCookie));
+
+    const cookiePair = setCookie.split(';')[0];
+    const genRes = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookiePair },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        userPrompt: 'Translate: light of my eyes',
+        systemInstruction: 'Translate naturally into Bangla.'
+      })
+    });
+    assert.equal(genRes.status, 200);
+    const data = await genRes.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.model, 'gemini-2.5-flash');
+    assert.equal(data.text, 'নূর-ই-চশম');
   });
-  try {
-    const { port } = server.address();
-    const origin = `http://127.0.0.1:${port}`;
-    const sameOriginRes = await fetch(`${origin}/api/health`, {
-      headers: { Origin: origin }
+});
+
+test('rejects invalid bodies and disallowed or unverified model IDs with 400', async () => {
+  await withServer({ providerEntry: makeMockProvider() }, async ({ baseUrl }) => {
+    const emptyPromptRes = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userPrompt: '   ' })
+    });
+    assert.equal(emptyPromptRes.status, 400);
+    assert.equal((await emptyPromptRes.json()).code, 'MISSING_PROMPT');
+
+    const arrayBodyRes = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(['not', 'an', 'object'])
+    });
+    assert.equal(arrayBodyRes.status, 400);
+    assert.equal((await arrayBodyRes.json()).code, 'INVALID_BODY');
+
+    const badTempRes = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userPrompt: 'hello', temperature: 99 })
+    });
+    assert.equal(badTempRes.status, 400);
+    assert.equal((await badTempRes.json()).code, 'INVALID_TEMPERATURE');
+
+    const unverifiedModelRes = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userPrompt: 'hello', model: 'gemini-99-nonexistent' })
+    });
+    assert.equal(unverifiedModelRes.status, 400);
+    assert.equal((await unverifiedModelRes.json()).code, 'INVALID_MODEL');
+
+    const unknownModelRes = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userPrompt: 'hello', model: 'gpt-4o-arbitrary' })
+    });
+    assert.equal(unknownModelRes.status, 400);
+    assert.equal((await unknownModelRes.json()).code, 'INVALID_MODEL');
+  });
+});
+
+test('rejects oversized request bodies and excessive prompt/token payloads with 413', async () => {
+  await withServer(
+    {
+      providerEntry: makeMockProvider(),
+      maxBodyKb: 8,
+      guardConfig: { maxPromptChars: 300, maxInputTokens: 120 }
+    },
+    async ({ baseUrl }) => {
+      const largeBodyRes = await fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'a'.repeat(12000) })
+      });
+      assert.equal(largeBodyRes.status, 413);
+      assert.equal((await largeBodyRes.json()).code, 'PAYLOAD_TOO_LARGE');
+
+      const promptCapRes = await fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'a'.repeat(500) })
+      });
+      assert.equal(promptCapRes.status, 413);
+      assert.equal((await promptCapRes.json()).code, 'PAYLOAD_TOO_LARGE');
+    }
+  );
+});
+
+test('enforces per-IP rate limiting, per-session daily limit (tamper-proof), and global budget with 429', async () => {
+  // 1. Per-IP limit
+  await withServer(
+    { providerEntry: makeMockProvider(), rateLimitMax: 2, rateLimitWindowMs: 60000 },
+    async ({ baseUrl }) => {
+      const post = () =>
+        fetch(`${baseUrl}/api/ai/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userPrompt: 'Hello 1' })
+        });
+      assert.equal((await post()).status, 200);
+      assert.equal((await post()).status, 200);
+      const r3 = await post();
+      assert.equal(r3.status, 429);
+      assert.equal((await r3.json()).code, 'RATE_LIMIT_EXCEEDED');
+    }
+  );
+
+  // 2. Signed session daily cap + tampered cookie cannot bypass
+  await withServer(
+    {
+      providerEntry: makeMockProvider(),
+      rateLimitMax: 50,
+      abuseGuard: new AiAbuseGuard({ sessionDailyCap: 2, globalDailyRequestCap: 100 })
+    },
+    async ({ baseUrl }) => {
+      const h = await fetch(`${baseUrl}/api/health`);
+      const cookie = (h.headers.get('set-cookie') || '').split(';')[0];
+
+      const callWithCookie = (c) =>
+        fetch(`${baseUrl}/api/ai/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: c },
+          body: JSON.stringify({ userPrompt: 'Short sentence.' })
+        });
+
+      assert.equal((await callWithCookie(cookie)).status, 200);
+      assert.equal((await callWithCookie(cookie)).status, 200);
+      const third = await callWithCookie(cookie);
+      assert.equal(third.status, 429);
+      assert.equal((await third.json()).code, 'SESSION_QUOTA_EXCEEDED');
+
+      // Forged cookies share the IP fallback bucket (cap 2), so forging unlimited cookies fails after 2
+      assert.equal((await callWithCookie('bp_anon_sid=forged.0000')).status, 200);
+      assert.equal((await callWithCookie('bp_anon_sid=forged.1111')).status, 200);
+      const forgedThird = await callWithCookie('bp_anon_sid=forged.2222');
+      assert.equal(forgedThird.status, 429);
+      assert.equal((await forgedThird.json()).code, 'SESSION_QUOTA_EXCEEDED');
+    }
+  );
+
+  // 3. Global daily token budget exceeded
+  await withServer(
+    {
+      providerEntry: makeMockProvider({ maxOutputTokens: 128 }),
+      rateLimitMax: 50,
+      abuseGuard: new AiAbuseGuard({
+        sessionDailyCap: 50,
+        globalDailyRequestCap: 50,
+        globalDailyTokenBudget: 140,
+        maxOutputTokens: 128
+      })
+    },
+    async ({ baseUrl }) => {
+      const send = () =>
+        fetch(`${baseUrl}/api/ai/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userPrompt: 'Sentence with roughly 100 chars '.repeat(3), maxOutputTokens: 100 })
+        });
+      assert.equal((await send()).status, 200);
+      const over = await send();
+      assert.equal(over.status, 429);
+      assert.equal((await over.json()).code, 'GLOBAL_TOKEN_BUDGET_EXCEEDED');
+    }
+  );
+});
+
+test('returns 503 when key missing or upstream returns 503, 504 on upstream timeout, and 429 on concurrency burst', async () => {
+  // Missing key -> 503
+  await withServer({ providerEntry: makeMockProvider({ apiKey: '' }) }, async ({ baseUrl }) => {
+    const res = await fetch(`${baseUrl}/api/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userPrompt: 'Hello' })
+    });
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, 'BACKEND_NOT_CONFIGURED');
+  });
+
+  // Deprecated 404 model auto-fallback to active defaultModel (gemini-3.5-flash-lite)
+  await withServer(
+    {
+      providerEntry: makeMockProvider({
+        defaultModel: 'gemini-3.5-flash-lite',
+        fetchImpl: async (url) => {
+          if (String(url).includes('gemini-2.5-flash')) {
+            return new Response(
+              JSON.stringify({ error: { status: 'NOT_FOUND', message: 'models/gemini-2.5-flash is no longer available' } }),
+              { status: 404 }
+            );
+          }
+          return new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: 'নূর-ই-চশম' }] } }] }),
+            { status: 200 }
+          );
+        }
+      })
+    },
+    async ({ baseUrl }) => {
+      const res = await fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'gemini-2.5-flash', userPrompt: 'Translate: light of my eyes' })
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.model, 'gemini-3.5-flash-lite');
+      assert.equal(body.text, 'নূর-ই-চশম');
+    }
+  );
+
+  // Upstream 503 -> 503 sanitized
+  await withServer(
+    {
+      providerEntry: makeMockProvider({
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ error: { status: 'UNAVAILABLE', message: 'Upstream down for key AIzaSySecret123456789012345' } }), {
+            status: 503
+          })
+      })
+    },
+    async ({ baseUrl }) => {
+      const res = await fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Hello' })
+      });
+      assert.equal(res.status, 503);
+      const body = await res.json();
+      assert.equal(body.error.includes('AIza'), false);
+    }
+  );
+
+  // Upstream timeout -> 504
+  await withServer(
+    {
+      providerEntry: makeMockProvider({
+        timeoutMs: 600,
+        fetchImpl: (_url, opts) =>
+          new Promise((_resolve, reject) => {
+            opts.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          })
+      })
+    },
+    async ({ baseUrl }) => {
+      const res = await fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Hello timeout' })
+      });
+      assert.equal(res.status, 504);
+      assert.equal((await res.json()).code, 'UPSTREAM_TIMEOUT');
+    }
+  );
+
+  // Concurrency cap -> 429
+  let releasePending;
+  const pendingGate = new Promise((r) => {
+    releasePending = r;
+  });
+  await withServer(
+    {
+      abuseGuard: new AiAbuseGuard({ maxConcurrent: 1 }),
+      providerEntry: makeMockProvider({
+        fetchImpl: async () => {
+          await pendingGate;
+          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), {
+            status: 200
+          });
+        }
+      })
+    },
+    async ({ baseUrl }) => {
+      const firstReq = fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'First in-flight' })
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      const burstReq = await fetch(`${baseUrl}/api/ai/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Second concurrent' })
+      });
+      assert.equal(burstReq.status, 429);
+      assert.equal((await burstReq.json()).code, 'CONCURRENCY_LIMIT_EXCEEDED');
+
+      releasePending();
+      assert.equal((await firstReq).status, 200);
+    }
+  );
+});
+
+test('createApp permits same-origin crossorigin requests while rejecting untrusted origins', async () => {
+  await withServer({}, async ({ baseUrl }) => {
+    const sameOriginRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: baseUrl }
     });
     assert.equal(sameOriginRes.status, 200);
-    assert.equal(sameOriginRes.headers.get('access-control-allow-origin'), origin);
+    assert.equal(sameOriginRes.headers.get('access-control-allow-origin'), baseUrl);
 
-    const blockedRes = await fetch(`${origin}/api/health`, {
+    const blockedRes = await fetch(`${baseUrl}/api/health`, {
       headers: { Origin: 'https://evil.example' }
     });
     assert.equal(blockedRes.status, 403);
+  });
+});
+
+test('ApiClient.checkHealth handles cold-start wake-up retries before resolving online status', async () => {
+  const client = new ApiClient();
+  const statuses = [];
+  const off = eventBus.on('backend:status', (s) => statuses.push({ available: s.available, waking: Boolean(s.waking), message: s.message }));
+
+  let calls = 0;
+  try {
+    const finalStatus = await client.checkHealth({
+      attemptTimeoutsMs: [50, 50, 50],
+      retryDelaysMs: [5, 5],
+      fetchFn: async () => {
+        calls += 1;
+        if (calls < 3) {
+          return new Response(JSON.stringify({ ok: false }), { status: 503 });
+        }
+        return new Response(JSON.stringify({ ok: true, provider: 'gemini', configured: true, defaultModel: 'gemini-2.5-flash' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    });
+
+    assert.equal(calls, 3);
+    assert.equal(finalStatus.available, true);
+    assert.equal(finalStatus.waking, false);
+    assert.ok(statuses.some((s) => s.waking && s.message.includes('Waking up backend server')));
+    assert.equal(stateManager.getState().backendStatus.defaultModel, 'gemini-2.5-flash');
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    off();
   }
 });

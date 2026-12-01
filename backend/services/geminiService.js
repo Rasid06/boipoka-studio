@@ -1,13 +1,14 @@
 /**
- * BoiPoka Studio v7 — Server-Side Gemini AI Provider Service
- * Keeps GEMINI_API_KEY strictly on the server; handles thinkingConfig, retries, timeouts, and safe errors.
+ * BoiPoka Studio v9 — Server-Side Gemini AI Provider Service
+ * Keeps GEMINI_API_KEY strictly on the server; enforces verified models, maxOutputTokens,
+ * thinkingConfig, timeouts, and sanitized upstream errors.
  */
 
-const noThinkingModels = new Set();
+import { DEFAULT_APPROVED_GEMINI_MODELS, normalizeModelId, parseAllowedModels } from '../middleware/abuseControl.js';
 
-export function normalizeModelId(id) {
-  return String(id || '').trim().replace(/^models\//i, '');
-}
+export { normalizeModelId };
+
+const noThinkingModels = new Set();
 
 export function buildThinkingConfig(modelId, speedMode = 'fast') {
   const id = normalizeModelId(modelId).toLowerCase();
@@ -25,14 +26,6 @@ export function buildThinkingConfig(modelId, speedMode = 'fast') {
     return null;
   }
 
-  if (id.includes('gemini-3') || id.includes('gemini-4') || id.includes('-latest')) {
-    if (speedMode === 'deep') return { thinkingLevel: 'high' };
-    if (speedMode === 'balanced') return { thinkingLevel: 'low' };
-    if (id.includes('flash-lite') || id === 'gemini-3-flash-preview' || id === 'gemini-flash-latest') {
-      return { thinkingLevel: 'minimal' };
-    }
-    return { thinkingLevel: 'low' };
-  }
   return null;
 }
 
@@ -41,8 +34,18 @@ export class GeminiServerService {
     this.apiKey = String(
       config.apiKey !== undefined ? config.apiKey : process.env.GEMINI_API_KEY ?? ''
     ).trim();
-    this.defaultModel = normalizeModelId(config.defaultModel || process.env.DEFAULT_AI_MODEL || 'gemini-3.5-flash-lite');
-    this.timeoutMs = Number(config.timeoutMs || process.env.AI_REQUEST_TIMEOUT_MS || 45000);
+    this.allowedModels = config.allowedModels instanceof Set
+      ? config.allowedModels
+      : parseAllowedModels(config.allowedModels);
+    const candidateDefault = normalizeModelId(
+      config.defaultModel || process.env.DEFAULT_AI_MODEL || 'gemini-3.5-flash-lite'
+    );
+    this.defaultModel = this.allowedModels.has(candidateDefault)
+      ? candidateDefault
+      : (this.allowedModels.values().next().value || DEFAULT_APPROVED_GEMINI_MODELS[0]);
+    this.timeoutMs = Math.max(500, Number(config.timeoutMs || process.env.AI_REQUEST_TIMEOUT_MS || 45000) || 45000);
+    this.maxOutputTokens = Math.max(64, Number(config.maxOutputTokens || process.env.AI_MAX_OUTPUT_TOKENS || 2048) || 2048);
+    this.fetchImpl = config.fetchImpl || globalThis.fetch;
   }
 
   isConfigured() {
@@ -60,7 +63,7 @@ export class GeminiServerService {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     try {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+      const res = await this.fetchImpl('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
         method: 'GET',
         headers: { 'x-goog-api-key': this.apiKey },
         signal: ctrl.signal
@@ -79,7 +82,21 @@ export class GeminiServerService {
           id: normalizeModelId(m.name),
           displayName: m.displayName || normalizeModelId(m.name)
         }))
-        .filter((m) => m.id.startsWith('gemini-'));
+        .filter((m) => this.allowedModels.has(m.id));
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        const timeoutErr = new Error('AI model list request timed out on server.');
+        timeoutErr.httpStatus = 504;
+        timeoutErr.code = 'UPSTREAM_TIMEOUT';
+        throw timeoutErr;
+      }
+      if (!err?.httpStatus) {
+        const netErr = new Error('AI provider is temporarily unreachable.');
+        netErr.httpStatus = 503;
+        netErr.code = 'UPSTREAM_UNAVAILABLE';
+        throw netErr;
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -92,7 +109,9 @@ export class GeminiServerService {
     userPrompt = '',
     responseSchema = null,
     temperature = 0.25,
-    skipThinking = false
+    maxOutputTokens = null,
+    skipThinking = false,
+    triedModels = null
   }) {
     if (!this.isConfigured()) {
       const err = new Error('Server GEMINI_API_KEY is not configured in environment variables.');
@@ -102,10 +121,22 @@ export class GeminiServerService {
     }
 
     const targetModel = normalizeModelId(model || this.defaultModel);
+    if (!this.allowedModels.has(targetModel)) {
+      const err = new Error(`Model "${targetModel}" is not allowed.`);
+      err.httpStatus = 400;
+      err.code = 'INVALID_MODEL';
+      throw err;
+    }
+
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
+    const clampedOut = Math.max(
+      1,
+      Math.min(Number(maxOutputTokens) || this.maxOutputTokens, this.maxOutputTokens)
+    );
 
     const generationConfig = {
-      temperature: Math.max(0, Math.min(1.5, Number(temperature) || 0.25))
+      temperature: Math.max(0, Math.min(1.5, Number(temperature) || 0.25)),
+      maxOutputTokens: clampedOut
     };
 
     if (!skipThinking) {
@@ -131,7 +162,7 @@ export class GeminiServerService {
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await this.fetchImpl(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -162,13 +193,36 @@ export class GeminiServerService {
             userPrompt,
             responseSchema,
             temperature,
-            skipThinking: true
+            maxOutputTokens: clampedOut,
+            skipThinking: true,
+            triedModels
           });
+        }
+
+        // Auto-fallback on 404 deprecated/unavailable model (e.g., cached gemini-2.5-flash for new API keys)
+        if (res.status === 404 || (res.status === 400 && /no longer available|not found/i.test(apiMsg))) {
+          const seen = triedModels instanceof Set ? new Set(triedModels) : new Set();
+          seen.add(targetModel);
+          const fallbacks = [this.defaultModel, 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
+          const nextModel = fallbacks.find((m) => m && this.allowedModels.has(m) && !seen.has(m));
+          if (nextModel) {
+            return this.generate({
+              model: nextModel,
+              thinkingSpeed,
+              systemInstruction,
+              userPrompt,
+              responseSchema,
+              temperature,
+              maxOutputTokens: clampedOut,
+              skipThinking: false,
+              triedModels: seen
+            });
+          }
         }
 
         const err = new Error(apiMsg);
         err.httpStatus = res.status;
-        err.code = apiErr.status || 'UPSTREAM_ERROR';
+        err.code = apiErr.status || (res.status === 503 ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_ERROR');
         throw err;
       }
 
@@ -181,8 +235,16 @@ export class GeminiServerService {
       }
 
       const latencyMs = Date.now() - startTs;
+      const estimatedOutputTokens = Math.ceil(textPart.length / 4);
       if (!responseSchema) {
-        return { text: textPart.trim(), data: null, model: targetModel, provider: 'gemini', latencyMs };
+        return {
+          text: textPart.trim(),
+          data: null,
+          model: targetModel,
+          provider: 'gemini',
+          latencyMs,
+          estimatedOutputTokens
+        };
       }
 
       const cleanedJson = textPart
@@ -192,13 +254,26 @@ export class GeminiServerService {
         .replace(/\s*```$/i, '')
         .trim();
       const data = JSON.parse(cleanedJson);
-      return { text: textPart.trim(), data, model: targetModel, provider: 'gemini', latencyMs };
+      return {
+        text: textPart.trim(),
+        data,
+        model: targetModel,
+        provider: 'gemini',
+        latencyMs,
+        estimatedOutputTokens
+      };
     } catch (err) {
       if (err?.name === 'AbortError') {
         const timeoutErr = new Error('AI request timed out on server.');
         timeoutErr.httpStatus = 504;
         timeoutErr.code = 'UPSTREAM_TIMEOUT';
         throw timeoutErr;
+      }
+      if (!err?.httpStatus) {
+        const unavailableErr = new Error('Upstream AI service is currently unreachable.');
+        unavailableErr.httpStatus = 503;
+        unavailableErr.code = 'UPSTREAM_UNAVAILABLE';
+        throw unavailableErr;
       }
       throw err;
     } finally {

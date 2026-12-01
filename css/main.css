@@ -1,13 +1,23 @@
+@import 'pdfjs-dist/web/pdf_viewer.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 :root {
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-bn: 'Hind Siliguri', sans-serif;
   --font-bn-book: 'Noto Serif Bengali', 'Hind Siliguri', serif;
   --font-serif: 'Crimson Pro', Georgia, serif;
   --font-mono: 'JetBrains Mono', monospace;
+  --surface-topbar: #0d0f12;
+  --surface-canvas: #111315;
+  --surface-sidebar: #13161b;
+  --accent-emerald: #10b981;
 }
 
 body {
   font-family: var(--font-ui);
+  background-color: var(--surface-canvas);
   overflow: hidden;
   height: 100vh;
   height: 100dvh;
@@ -43,22 +53,28 @@ body {
   padding-inline-end: 0.25rem;
 }
 
-/* Reading Paper Theme Filters */
+/* Reading Paper Theme Filters (Gentle Warm Paper Tone in Dark Mode) */
 .theme-light .pdf-page-wrapper canvas {
   filter: none;
+}
+.theme-sepia .pdf-page-wrapper {
+  background-color: #f4eedf;
 }
 .theme-sepia .pdf-page-wrapper canvas {
   filter: sepia(0.28) brightness(0.96) contrast(0.98);
 }
+.theme-dark .pdf-page-wrapper {
+  background-color: #1c1a17;
+}
 .theme-dark .pdf-page-wrapper canvas {
-  filter: invert(0.88) hue-rotate(180deg) contrast(0.92);
+  filter: invert(0.86) hue-rotate(180deg) sepia(0.14) saturate(0.85) brightness(0.92) contrast(0.9);
 }
 
-/* Printed-Book Bengali Prose Styling */
+/* Printed-Book Bengali & Multilingual Prose Styling (1.75+ line-height) */
 .bn-book-prose {
   font-family: var(--font-bn-book);
   font-size: var(--bn-font-size, 16px);
-  line-height: 1.92;
+  line-height: 1.88;
   letter-spacing: 0.01em;
 }
 .bn-book-prose p {
@@ -67,21 +83,24 @@ body {
 .bn-book-prose p:last-child {
   margin-bottom: 0;
 }
+.reading-prose {
+  line-height: 1.78;
+}
 
 /* Subtle Custom Scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.32);
+  background: rgba(148, 163, 184, 0.22);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.52);
+  background: rgba(148, 163, 184, 0.42);
 }
 
 .no-scrollbar::-webkit-scrollbar {

@@ -3,8 +3,84 @@
  * Manages Tabs, Themes, Wordbook, 3D Flashcards, Performance Monitor, About Modal & Shortcuts.
  */
 
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  BookmarkPlus,
+  BookOpen,
+  BookOpenText,
+  CheckCircle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  FileText,
+  FileUp,
+  FolderOpen,
+  Info,
+  Languages,
+  Layers,
+  ListChecks,
+  Moon,
+  ScanText,
+  ScrollText,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Shuffle,
+  Sparkles,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+  ZoomIn,
+  ZoomOut,
+  createIcons
+} from 'lucide';
 import { LANGUAGE_REGISTRY_VERSION, STARTER_FLASHCARDS } from '../config/constants.js';
-import { getTextDirection } from '../config/languageRegistry.js';
+
+const BUNDLED_LUCIDE_ICONS = {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  BookmarkPlus,
+  BookOpen,
+  BookOpenText,
+  CheckCircle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  FileText,
+  FileUp,
+  FolderOpen,
+  Info,
+  Languages,
+  Layers,
+  ListChecks,
+  Moon,
+  ScanText,
+  ScrollText,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Shuffle,
+  Sparkles,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+  ZoomIn,
+  ZoomOut
+};
+import { canonicalizeLanguageTag, getRegistryEntry, getTextDirection } from '../config/languageRegistry.js';
 import { errorHandler } from '../core/errorHandler.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
@@ -30,6 +106,13 @@ export class AppUI {
     this.savedSearchTimer = null;
 
     this.els = {
+      openPdfMenuBtn: document.getElementById('openPdfMenuBtn'),
+      openPdfMenu: document.getElementById('openPdfMenu'),
+      workspaceMenuBtn: document.getElementById('workspaceMenuBtn'),
+      workspaceMenuPopover: document.getElementById('workspaceMenuPopover'),
+      sidebarResizer: document.getElementById('sidebarResizer'),
+      dividerCollapseBtn: document.getElementById('dividerCollapseBtn'),
+
       modeBookAiBtn: document.getElementById('modeBookAiBtn'),
       modeBasicBtn: document.getElementById('modeBasicBtn'),
       toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
@@ -112,12 +195,14 @@ export class AppUI {
   }
 
   refreshIcons(rootEl = null) {
-    if (typeof lucide === 'undefined') return;
+    if (typeof document === 'undefined') return;
     try {
-      if (rootEl && typeof lucide.createIcons === 'function') lucide.createIcons({ root: rootEl });
-      else lucide.createIcons();
+      createIcons({
+        icons: BUNDLED_LUCIDE_ICONS,
+        ...(rootEl ? { root: rootEl } : {})
+      });
     } catch {
-      lucide.createIcons();
+      createIcons({ icons: BUNDLED_LUCIDE_ICONS });
     }
   }
 
@@ -143,6 +228,10 @@ export class AppUI {
   _bindEvents() {
     eventBus.on('toast', (msg) => this.showToast(msg));
     eventBus.on('audio:stateChanged', () => this.updateAudioButtonsUI());
+    eventBus.on('mode:forceBookAi', (reason) => {
+      this.applyTranslationMode('book-ai');
+      if (reason) this.showToast({ message: reason, type: 'warning' });
+    });
 
     this.els.modeBookAiBtn?.addEventListener('click', () => {
       this.applyTranslationMode('book-ai');
@@ -156,15 +245,101 @@ export class AppUI {
       btn.addEventListener('click', () => this.applyTheme(btn.dataset.theme));
     });
 
+    const togglePortalMenu = (btn, menu, otherMenus = []) => {
+      if (!btn || !menu) return;
+      otherMenus.forEach((m) => m?.classList.add('hidden'));
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen && typeof window !== 'undefined') {
+        const r = btn.getBoundingClientRect();
+        const mw = menu.offsetWidth || 210;
+        const left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw));
+        menu.style.top = `${Math.round(r.bottom + 8)}px`;
+        menu.style.left = `${Math.round(left)}px`;
+      }
+    };
+    const closeHeaderMenus = () => {
+      this.els.openPdfMenu?.classList.add('hidden');
+      this.els.openPdfMenuBtn?.setAttribute('aria-expanded', 'false');
+      this.els.workspaceMenuPopover?.classList.add('hidden');
+      this.els.workspaceMenuBtn?.setAttribute('aria-expanded', 'false');
+    };
+
+    this.els.openPdfMenuBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePortalMenu(this.els.openPdfMenuBtn, this.els.openPdfMenu, [this.els.workspaceMenuPopover]);
+    });
+    this.els.workspaceMenuBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePortalMenu(this.els.workspaceMenuBtn, this.els.workspaceMenuPopover, [this.els.openPdfMenu]);
+    });
+    this.els.openPdfMenu?.addEventListener('click', () => closeHeaderMenus());
+    this.els.workspaceMenuPopover?.addEventListener('click', (e) => {
+      if (e.target.closest('button')) closeHeaderMenus();
+    });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', (e) => {
+        if (!this.els.openPdfMenu?.contains(e.target) && !this.els.openPdfMenuBtn?.contains(e.target)) {
+          this.els.openPdfMenu?.classList.add('hidden');
+          this.els.openPdfMenuBtn?.setAttribute('aria-expanded', 'false');
+        }
+        if (!this.els.workspaceMenuPopover?.contains(e.target) && !this.els.workspaceMenuBtn?.contains(e.target)) {
+          this.els.workspaceMenuPopover?.classList.add('hidden');
+          this.els.workspaceMenuBtn?.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
+    const setSidebarVisible = (visible) => {
+      if (!this.els.vocabSidebar) return;
+      this.els.vocabSidebar.classList.toggle('hidden', !visible);
+      this.els.vocabSidebar.classList.toggle('flex', visible);
+      this.els.vocabSidebar.classList.toggle('sm:flex', visible);
+      stateManager.getState().ui.sidebarOpen = visible;
+      if (this.els.dividerCollapseBtn) {
+        this.els.dividerCollapseBtn.style.transform = visible ? 'translateY(-50%)' : 'translateY(-50%) rotate(180deg)';
+      }
+    };
+
     this.els.toggleSidebarBtn?.addEventListener('click', () => {
       const isHidden = this.els.vocabSidebar.classList.contains('hidden');
-      this.els.vocabSidebar.classList.toggle('hidden', !isHidden);
-      this.els.vocabSidebar.classList.toggle('flex', isHidden);
+      setSidebarVisible(isHidden);
     });
     this.els.closeSidebarMobileBtn?.addEventListener('click', () => {
-      this.els.vocabSidebar.classList.add('hidden');
-      this.els.vocabSidebar.classList.remove('flex');
+      setSidebarVisible(false);
     });
+    this.els.dividerCollapseBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isHidden = this.els.vocabSidebar?.classList.contains('hidden');
+      setSidebarVisible(isHidden);
+    });
+
+    // Drag-resize divider on desktop viewports (>=640px)
+    if (this.els.sidebarResizer && this.els.vocabSidebar && typeof window !== 'undefined') {
+      let dragging = false;
+      this.els.sidebarResizer.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('#dividerCollapseBtn') || window.innerWidth < 640) return;
+        dragging = true;
+        this.els.sidebarResizer.classList.add('resizing');
+        this.els.sidebarResizer.setPointerCapture?.(e.pointerId);
+        document.body.style.cursor = 'col-resize';
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging || !this.els.vocabSidebar) return;
+        if (this.els.vocabSidebar.classList.contains('hidden')) setSidebarVisible(true);
+        const width = Math.max(300, Math.min(600, window.innerWidth - e.clientX));
+        this.els.vocabSidebar.style.width = `${width}px`;
+      });
+      const stopResize = () => {
+        if (!dragging) return;
+        dragging = false;
+        this.els.sidebarResizer?.classList.remove('resizing');
+        document.body.style.cursor = '';
+      };
+      window.addEventListener('pointerup', stopResize);
+      window.addEventListener('pointercancel', stopResize);
+    }
 
     document.querySelectorAll('.sidebar-tab').forEach((btn) => {
       btn.addEventListener('click', () => this.switchSidebarTab(btn.dataset.tab));
@@ -183,8 +358,8 @@ export class AppUI {
       const btn = e.target.closest('[data-saved-action]');
       if (!btn) return;
       const action = btn.dataset.savedAction;
-      if (action === 'speak-en') audioPlayer.speakEnglish(btn.dataset.speak);
-      else if (action === 'speak-bn') audioPlayer.toggleBangla(btn.dataset.speakBn, { id: btn.dataset.bnAudioId });
+      if (action === 'speak-src') audioPlayer.speak(btn.dataset.speak, btn.dataset.lang || 'en', { id: btn.dataset.audioId || 'saved-src' });
+      else if (action === 'speak-tgt') audioPlayer.speak(btn.dataset.speak, btn.dataset.lang || 'bn', { id: btn.dataset.bnAudioId || 'saved-tgt' });
       else if (action === 'delete') this.deleteSavedWord(btn.dataset.deleteId);
     });
     this.els.copyAllWordsBtn?.addEventListener('click', () => {
@@ -204,12 +379,12 @@ export class AppUI {
     this.els.fcSpeakBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       const card = this._getCurrentFlashcard();
-      if (card) audioPlayer.speakEnglish(card.english);
+      if (card) audioPlayer.speak(card.english, card.sourceLanguage || 'en', { id: 'flashcard-front' });
     });
     this.els.fcSpeakBnBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       const card = this._getCurrentFlashcard();
-      if (card?.bangla) audioPlayer.toggleBangla(card.bangla, { id: 'flashcard-back' });
+      if (card?.bangla) audioPlayer.speak(card.bangla, card.targetLanguage || 'bn', { id: 'flashcard-back' });
     });
     this.els.fcSaveStarterBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -256,6 +431,7 @@ export class AppUI {
         audioPlayer.stop();
         translationUI.hideTooltip();
         settingsUI.close();
+        closeHeaderMenus();
         this.els.aboutModal?.classList.add('hidden');
         this.els.perfModal?.classList.add('hidden');
       } else if (state.pdfDoc && e.key === 'ArrowRight') {
@@ -271,11 +447,12 @@ export class AppUI {
   }
 
   switchSidebarTab(tabName) {
+    stateManager.getState().ui.activeTab = tabName;
     document.querySelectorAll('.sidebar-tab').forEach((btn) => {
       const active = btn.dataset.tab === tabName;
       btn.className = active
-        ? 'sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-zinc-800 text-white transition flex items-center justify-center gap-1 whitespace-nowrap'
-        : 'sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1 whitespace-nowrap';
+        ? 'sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-white/[0.08] text-white transition flex items-center justify-center gap-1 whitespace-nowrap'
+        : 'sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap';
     });
 
     this.els.tabPanelLookup?.classList.toggle('hidden', tabName !== 'lookup');
@@ -294,8 +471,8 @@ export class AppUI {
     document.querySelectorAll('.theme-btn').forEach((btn) => {
       const active = btn.dataset.theme === theme;
       btn.className = active
-        ? 'theme-btn px-2 py-1 rounded-md text-[11px] font-medium transition bg-zinc-800 text-white'
-        : 'theme-btn px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition';
+        ? 'theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium transition bg-white/[0.12] text-white flex items-center justify-center gap-1'
+        : 'theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1';
     });
     settingsManager.save(state);
   }
@@ -306,13 +483,13 @@ export class AppUI {
     const isAi = mode === 'book-ai';
     if (this.els.modeBookAiBtn) {
       this.els.modeBookAiBtn.className = isAi
-        ? 'px-2.5 py-1 rounded-md text-[11px] font-semibold transition bg-emerald-600/25 text-emerald-300 border border-emerald-500/35 flex items-center gap-1 whitespace-nowrap'
-        : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
+        ? 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-emerald-500/20 text-[#10B981] flex items-center gap-1 whitespace-nowrap'
+        : 'px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
     }
     if (this.els.modeBasicBtn) {
       this.els.modeBasicBtn.className = !isAi
-        ? 'px-2.5 py-1 rounded-md text-[11px] font-semibold transition bg-zinc-800 text-white border border-zinc-700 flex items-center gap-1 whitespace-nowrap'
-        : 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
+        ? 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-white/[0.12] text-white flex items-center gap-1 whitespace-nowrap'
+        : 'px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
     }
     settingsManager.save(state);
   }
@@ -331,20 +508,36 @@ export class AppUI {
   }
 
   async saveWordToWordbook(entry) {
-    if (!entry?.english) return;
+    if (!entry?.english) return null;
     const state = stateManager.getState();
-    if (state.savedWords.some((w) => w.english.toLowerCase() === entry.english.toLowerCase())) {
-      return this.showToast(`"${entry.english}" is already in your Wordbook`);
+    const srcLower = String(entry.english).trim().toLowerCase();
+    const canonSrc = canonicalizeLanguageTag(entry.sourceLanguage || 'en');
+    const canonTgt = canonicalizeLanguageTag(entry.targetLanguage || state.targetLanguage || 'bn');
+
+    // Deduplicate strictly by (sourceText.toLowerCase(), canonical targetLanguage) so
+    // saving the same source word for different target languages stays allowed.
+    if (
+      state.savedWords.some(
+        (w) =>
+          String(w.english || '').trim().toLowerCase() === srcLower &&
+          canonicalizeLanguageTag(w.targetLanguage || 'bn') === canonTgt
+      )
+    ) {
+      this.showToast(`"${entry.english}" (${canonTgt}) is already in your Wordbook`);
+      return null;
     }
+
     const item = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      english: entry.english,
+      english: String(entry.english).trim(),
       bangla: entry.bangla || '',
       pos: entry.pos || '',
       def: entry.def || '',
       contextSentence: entry.contextSentence || '',
-      sourceLanguage: entry.sourceLanguage || 'en',
-      targetLanguage: entry.targetLanguage || state.targetLanguage || 'bn',
+      sourceLanguage: canonSrc,
+      targetLanguage: canonTgt,
+      sourceDir: getTextDirection(canonSrc),
+      targetDir: getTextDirection(canonTgt),
       savedAt: new Date().toISOString()
     };
     state.savedWords.unshift(item);
@@ -352,7 +545,8 @@ export class AppUI {
     this.resetFlashcardOrder();
     this.renderSavedWords();
     this.renderFlashcards();
-    this.showToast(`Saved "${entry.english}" to Wordbook`);
+    this.showToast(`Saved "${item.english}" to Wordbook`);
+    return item;
   }
 
   async deleteSavedWord(id) {
@@ -384,25 +578,30 @@ export class AppUI {
     }
 
     this.els.savedWordsList.innerHTML = filtered
-      .map(
-        (w) => `
+      .map((w) => {
+        const srcLang = canonicalizeLanguageTag(w.sourceLanguage || 'en');
+        const tgtLang = canonicalizeLanguageTag(w.targetLanguage || 'bn');
+        const srcTtsOk = getRegistryEntry(srcLang)?.tts?.supported !== false;
+        const tgtTtsOk = getRegistryEntry(tgtLang)?.tts?.supported !== false;
+        return `
       <div class="bg-zinc-950 border border-zinc-800/90 rounded-xl p-3 space-y-1.5">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <span dir="${getTextDirection(w.sourceLanguage)}" class="text-sm font-bold text-white">${escapeHtml(w.english)}</span>
-            ${w.pos ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400">${escapeHtml(w.pos)}</span>` : ''}
-            <p dir="${getTextDirection(w.targetLanguage)}" class="font-bn-book text-sm font-medium text-emerald-300 mt-0.5">${escapeHtml(w.bangla)}</p>
+            <span dir="${escapeHtml(w.sourceDir || getTextDirection(srcLang))}" class="text-sm font-bold text-white bidi-plaintext block">${escapeHtml(w.english)}</span>
+            ${w.pos ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400">${escapeHtml(w.pos)}</span>` : ''}
+            <span class="inline-block ml-1 px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] text-emerald-400/90 font-mono">${escapeHtml(srcLang)}→${escapeHtml(tgtLang)}</span>
+            <p dir="${escapeHtml(w.targetDir || getTextDirection(tgtLang))}" class="font-bn-book text-sm font-medium text-emerald-300 mt-0.5 bidi-plaintext">${escapeHtml(w.bangla)}</p>
           </div>
           <div class="flex items-center gap-1 shrink-0">
-            <button data-saved-action="speak-en" data-speak="${escapeHtml(w.english)}" class="p-1.5 rounded-lg hover:bg-zinc-800 text-sky-400"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
-            <button data-saved-action="speak-bn" data-speak-bn="${escapeHtml(w.bangla)}" data-bn-audio-id="saved-bn-${escapeHtml(w.id)}" class="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
+            <button data-saved-action="speak-src" data-speak="${escapeHtml(w.english)}" data-lang="${escapeHtml(srcLang)}" data-audio-id="saved-src-${escapeHtml(w.id)}" ${srcTtsOk ? '' : 'disabled title="TTS unavailable for this language"'} class="p-1.5 rounded-lg hover:bg-zinc-800 text-sky-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
+            <button data-saved-action="speak-tgt" data-speak="${escapeHtml(w.bangla)}" data-lang="${escapeHtml(tgtLang)}" data-bn-audio-id="saved-bn-${escapeHtml(w.id)}" ${tgtTtsOk ? '' : 'disabled title="TTS unavailable for this language"'} class="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="delete" data-delete-id="${escapeHtml(w.id)}" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
           </div>
         </div>
         ${w.contextSentence ? `<p class="font-reading text-[11px] italic text-zinc-400 line-clamp-2">"${escapeHtml(w.contextSentence)}"</p>` : ''}
       </div>
-    `
-      )
+    `;
+      })
       .join('');
     this.refreshIcons(this.els.savedWordsList);
   }
@@ -412,8 +611,8 @@ export class AppUI {
     if (!words.length) return this.showToast('No saved words to export');
     const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
     const rows = [
-      ['English', 'Translation', 'Part of Speech', 'Definition', 'Context'].map(esc).join(','),
-      ...words.map((w) => [w.english, w.bangla, w.pos, w.def, w.contextSentence].map(esc).join(','))
+      ['Source', 'Source Language', 'Translation', 'Target Language', 'Part of Speech', 'Definition', 'Context'].map(esc).join(','),
+      ...words.map((w) => [w.english, w.sourceLanguage || 'en', w.bangla, w.targetLanguage || 'bn', w.pos, w.def, w.contextSentence].map(esc).join(','))
     ];
     const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -486,8 +685,22 @@ export class AppUI {
     if (this.els.fcTotalLabel) this.els.fcTotalLabel.textContent = total;
     if (this.els.fcProgressBar) this.els.fcProgressBar.style.width = `${Math.round(((state.flashcardIdx + 1) / Math.max(1, total)) * 100)}%`;
     if (this.els.fcPosBadge) this.els.fcPosBadge.textContent = card.pos || 'word';
-    if (this.els.fcFrontWord) this.els.fcFrontWord.textContent = card.english;
-    if (this.els.fcBackBangla) this.els.fcBackBangla.textContent = card.bangla;
+    if (this.els.fcFrontWord) {
+      this.els.fcFrontWord.textContent = card.english;
+      this.els.fcFrontWord.dir = card.sourceDir || getTextDirection(card.sourceLanguage);
+    }
+    if (this.els.fcBackBangla) {
+      this.els.fcBackBangla.textContent = card.bangla;
+      this.els.fcBackBangla.dir = card.targetDir || getTextDirection(card.targetLanguage);
+    }
+    if (this.els.fcSpeakBtn) {
+      const srcOk = getRegistryEntry(card.sourceLanguage || 'en')?.tts?.supported !== false;
+      this.els.fcSpeakBtn.disabled = !srcOk;
+    }
+    if (this.els.fcSpeakBnBtn) {
+      const tgtOk = getRegistryEntry(card.targetLanguage || 'bn')?.tts?.supported !== false;
+      this.els.fcSpeakBnBtn.disabled = !tgtOk;
+    }
     if (this.els.fcBackDef) this.els.fcBackDef.textContent = card.contextSentence || card.def || '';
     this.els.fcSaveStarterBtn?.classList.toggle('hidden', !isStarter);
     state.isFlashcardFlipped = false;

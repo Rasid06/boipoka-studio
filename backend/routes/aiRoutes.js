@@ -1,11 +1,15 @@
 /**
- * BoiPoka Studio v7 — Validated AI Proxy Routes
+ * BoiPoka Studio v9 — Validated, Quota-Protected AI Proxy Routes
  */
 
 import express from 'express';
-
-const MAX_PROMPT_CHARS = 24000;
-const MAX_SYSTEM_CHARS = 4000;
+import {
+  AiAbuseGuard,
+  estimateTokens,
+  parseAllowedModels,
+  validateGenerateRequest,
+  validateModelSelection
+} from '../middleware/abuseControl.js';
 
 export function sanitizePublicError(err) {
   const status = Number(err?.httpStatus) || 500;
@@ -14,7 +18,8 @@ export function sanitizePublicError(err) {
   // Scrub any accidental secret leakage
   message = message
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED]')
-    .replace(/AQ\.[0-9A-Za-z\-_]{10,}/g, '[REDACTED]');
+    .replace(/AQ\.[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
+    .replace(/Bearer\s+[0-9A-Za-z\-._~+/]+=*/gi, 'Bearer [REDACTED]');
 
   if (status >= 500 && code === 'INTERNAL_ERROR') {
     message = 'Unexpected server error processing AI request.';
@@ -22,16 +27,25 @@ export function sanitizePublicError(err) {
   return { status, code, message };
 }
 
-export function createAiRouter(providerEntry) {
+export function createAiRouter(providerEntry, options = {}) {
   const router = express.Router();
   const { name: providerName, service } = providerEntry;
+  const abuseGuard = options.abuseGuard || new AiAbuseGuard();
+  const allowedModels =
+    options.allowedModels instanceof Set
+      ? options.allowedModels
+      : service.allowedModels instanceof Set
+        ? service.allowedModels
+        : parseAllowedModels();
 
   router.get('/health', (_req, res) => {
     res.json({
       ok: true,
       provider: providerName,
       configured: service.isConfigured(),
-      defaultModel: service.defaultModel
+      defaultModel: service.defaultModel,
+      allowedModels: Array.from(allowedModels),
+      limits: abuseGuard.getLimitsSummary()
     });
   });
 
@@ -46,16 +60,37 @@ export function createAiRouter(providerEntry) {
   });
 
   router.post('/ai/test', async (req, res) => {
+    const body = req.body ?? {};
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ ok: false, code: 'INVALID_BODY', error: 'JSON object request body is required.' });
+    }
+
+    const modelCheck = validateModelSelection(body.model, allowedModels, service.defaultModel);
+    if (!modelCheck.ok) {
+      return res.status(modelCheck.status).json({ ok: false, code: modelCheck.code, error: modelCheck.error });
+    }
+
+    const trackingKey = req.anonSession?.trackingKey || `ip:${req.ip || 'unknown'}`;
+    const slot = abuseGuard.acquireQuotaSlot({
+      trackingKey,
+      inputTokens: estimateTokens('Translate: "both the noor of my eyes"') + 16,
+      reservedOutputTokens: Math.min(256, abuseGuard.maxOutputTokens)
+    });
+    if (!slot.ok) {
+      return res.status(slot.status).json({ ok: false, code: slot.code, error: slot.error });
+    }
+
     try {
-      const model = typeof req.body?.model === 'string' ? req.body.model.slice(0, 80) : null;
       const result = await service.generate({
-        model,
+        model: modelCheck.model,
         thinkingSpeed: 'fast',
         systemInstruction: 'Respond with ONLY the natural literary Bengali translation.',
         userPrompt: 'Translate: "both the noor of my eyes"',
-        temperature: 0.2
+        temperature: 0.2,
+        maxOutputTokens: Math.min(256, abuseGuard.maxOutputTokens)
       });
-      res.json({
+      slot.release(result.estimatedOutputTokens ?? null);
+      return res.json({
         ok: true,
         provider: result.provider,
         model: result.model,
@@ -63,45 +98,52 @@ export function createAiRouter(providerEntry) {
         sampleOutput: result.text
       });
     } catch (err) {
+      slot.release(0);
       const safe = sanitizePublicError(err);
-      res.status(safe.status).json({ ok: false, code: safe.code, error: safe.message });
+      return res.status(safe.status).json({ ok: false, code: safe.code, error: safe.message });
     }
   });
 
   router.post('/ai/generate', async (req, res) => {
-    const body = req.body;
-    if (!body || typeof body !== 'object') {
-      return res.status(400).json({ ok: false, code: 'INVALID_BODY', error: 'JSON request body required.' });
-    }
-
-    const userPrompt = typeof body.userPrompt === 'string' ? body.userPrompt.trim() : '';
-    const systemInstruction = typeof body.systemInstruction === 'string' ? body.systemInstruction.trim() : '';
-
-    if (!userPrompt) {
-      return res.status(400).json({ ok: false, code: 'MISSING_PROMPT', error: 'userPrompt is required.' });
-    }
-    if (userPrompt.length > MAX_PROMPT_CHARS || systemInstruction.length > MAX_SYSTEM_CHARS) {
-      return res.status(413).json({
+    const validated = validateGenerateRequest(
+      req.body,
+      abuseGuard.getLimitsSummary(),
+      allowedModels,
+      service.defaultModel
+    );
+    if (!validated.ok) {
+      return res.status(validated.status).json({
         ok: false,
-        code: 'PAYLOAD_TOO_LARGE',
-        error: `Prompt exceeds maximum allowed size (${MAX_PROMPT_CHARS} chars).`
+        code: validated.code,
+        error: validated.error
       });
     }
 
-    const model = typeof body.model === 'string' ? body.model.slice(0, 80) : null;
-    const thinkingSpeed = ['fast', 'balanced', 'deep'].includes(body.thinkingSpeed) ? body.thinkingSpeed : 'fast';
-    const responseSchema = body.responseSchema && typeof body.responseSchema === 'object' ? body.responseSchema : null;
-    const temperature = body.temperature ?? 0.25;
+    const trackingKey = req.anonSession?.trackingKey || `ip:${req.ip || 'unknown'}`;
+    const slot = abuseGuard.acquireQuotaSlot({
+      trackingKey,
+      inputTokens: validated.value.inputTokens,
+      reservedOutputTokens: validated.value.maxOutputTokens
+    });
+    if (!slot.ok) {
+      return res.status(slot.status).json({
+        ok: false,
+        code: slot.code,
+        error: slot.error
+      });
+    }
 
     try {
       const result = await service.generate({
-        model,
-        thinkingSpeed,
-        systemInstruction,
-        userPrompt,
-        responseSchema,
-        temperature
+        model: validated.value.model,
+        thinkingSpeed: validated.value.thinkingSpeed,
+        systemInstruction: validated.value.systemInstruction,
+        userPrompt: validated.value.userPrompt,
+        responseSchema: validated.value.responseSchema,
+        temperature: validated.value.temperature,
+        maxOutputTokens: validated.value.maxOutputTokens
       });
+      slot.release(result.estimatedOutputTokens ?? null);
       return res.json({
         ok: true,
         provider: result.provider,
@@ -111,6 +153,7 @@ export function createAiRouter(providerEntry) {
         data: result.data
       });
     } catch (err) {
+      slot.release(0);
       const safe = sanitizePublicError(err);
       return res.status(safe.status).json({ ok: false, code: safe.code, error: safe.message });
     }
@@ -121,7 +164,7 @@ export function createAiRouter(providerEntry) {
     const q = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
     const lang = req.query?.lang === 'en' ? 'en' : 'bn';
     if (!q || q.length > 300) {
-      return res.status(400).json({ ok: false, error: 'Query "q" must be 1-300 characters.' });
+      return res.status(400).json({ ok: false, code: 'INVALID_TTS_QUERY', error: 'Query "q" must be 1-300 characters.' });
     }
 
     const candidates = [
@@ -151,7 +194,7 @@ export function createAiRouter(providerEntry) {
       }
     }
 
-    return res.status(502).json({ ok: false, error: 'Upstream TTS unavailable.' });
+    return res.status(502).json({ ok: false, code: 'TTS_UNAVAILABLE', error: 'Upstream TTS unavailable.' });
   });
 
   return router;
