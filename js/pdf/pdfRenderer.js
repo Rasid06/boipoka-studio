@@ -283,23 +283,38 @@ export class PdfRenderer {
       if (gen !== this.renderGeneration) return;
 
       const viewport = page.getViewport({ scale: state.scale });
-      const dpr = state.deviceProfile.maxDpr;
+      const rawPixels = Math.max(1, viewport.width * viewport.height);
+      const baseDpr = Math.max(
+        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+        state.deviceProfile?.maxDpr || 1.5
+      );
+      const zoomCompensatedDpr = state.scale < 1 ? Math.min(3.0, 1.5 / Math.max(0.35, state.scale)) : 1;
+      let dpr = Math.min(3.0, Math.max(baseDpr, zoomCompensatedDpr));
+      if (rawPixels * dpr * dpr > 6500000) {
+        dpr = Math.max(1, Math.sqrt(6500000 / rawPixels));
+      }
 
-      wrapper.style.width = `${Math.floor(viewport.width)}px`;
-      wrapper.style.height = `${Math.floor(viewport.height)}px`;
+      const cssWidth = Math.round(viewport.width);
+      const cssHeight = Math.round(viewport.height);
+      wrapper.style.width = `${cssWidth}px`;
+      wrapper.style.height = `${cssHeight}px`;
 
       canvas = this.acquireCanvas();
       const ctx = canvas.getContext('2d', { alpha: false });
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+      canvas.width = Math.max(1, Math.round(viewport.width * dpr));
+      canvas.height = Math.max(1, Math.round(viewport.height * dpr));
+      canvas.style.width = `${cssWidth}px`;
+      canvas.style.height = `${cssHeight}px`;
 
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const renderTask = page.render({ canvasContext: ctx, viewport });
+      const renderTask = page.render({
+        canvasContext: ctx,
+        viewport,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
+      });
       this.activeRenderTasks.set(pageNum, renderTask);
       await renderTask.promise;
       this.activeRenderTasks.delete(pageNum);
@@ -323,8 +338,8 @@ export class PdfRenderer {
 
       const textLayerDiv = document.createElement('div');
       textLayerDiv.className = 'textLayer';
-      textLayerDiv.style.width = `${Math.floor(viewport.width)}px`;
-      textLayerDiv.style.height = `${Math.floor(viewport.height)}px`;
+      textLayerDiv.style.width = `${cssWidth}px`;
+      textLayerDiv.style.height = `${cssHeight}px`;
       textLayerDiv.style.setProperty('--scale-factor', state.scale);
 
       const badge = wrapper.querySelector('.pdf-page-badge');

@@ -283,6 +283,16 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       await rtlPage.click('#loadSampleBtn');
       await rtlPage.waitForSelector('.pdf-page-wrapper[data-page-number="1"] canvas', { timeout: 15000 });
 
+      const mobileRenderDensity = await rtlPage.evaluate(() => {
+        const c = document.querySelector('.pdf-page-wrapper[data-page-number="1"] canvas');
+        const cssW = parseFloat(c?.style.width || '0') || c?.getBoundingClientRect().width || 1;
+        return (c?.width || 0) / cssW;
+      });
+      assert.ok(
+        mobileRenderDensity >= 2.0,
+        `Mobile PDF canvas backing density should be >= 2.0x to avoid blur (got ${mobileRenderDensity.toFixed(2)}x)`
+      );
+
       const bottomPillBounds = await rtlPage.evaluate(() => {
         const el = document.getElementById('pdfSubToolbar');
         const r = el.getBoundingClientRect();

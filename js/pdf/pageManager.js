@@ -79,7 +79,7 @@ class PageManager {
     if (!state.pdfDoc || !pdfRenderer.viewportEl) return;
     const firstPage = await state.pdfDoc.getPage(1);
     const unscaled = firstPage.getViewport({ scale: 1 });
-    const pad = window.innerWidth < 640 ? 24 : 72;
+    const pad = window.innerWidth < 640 ? 16 : 72;
     const availableWidth = Math.max(240, (pdfRenderer.viewportEl.clientWidth || window.innerWidth) - pad);
     this.setZoom(availableWidth / unscaled.width);
   }
