@@ -797,6 +797,10 @@ export class TranslationUI {
     }
     this.els.floatingTooltip?.classList.add('hidden');
     this.hideMiniBar();
+    const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
+    if (!sel || sel.isCollapsed) {
+      eventBus.emit('selection:cleared');
+    }
   }
 
   renderLookupError({ error, lookupText, showInTooltip }) {

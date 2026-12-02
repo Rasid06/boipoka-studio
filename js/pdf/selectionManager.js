@@ -533,6 +533,7 @@ export class SelectionManager {
   }
 
   clearHighlightOverlay() {
+    this.lastSignature = '';
     if (!this.containerEl) return;
     const layers = this.containerEl.querySelectorAll('.bp-selection-layer');
     layers.forEach((layer) => {

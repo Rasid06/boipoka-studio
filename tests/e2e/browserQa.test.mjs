@@ -998,6 +998,23 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
         { timeout: 5000 }
       );
 
+      // Reverse drag (bottom-right of line 2 -> top-left of line 1) also draws >= 2 synchronized highlight rects
+      await page.mouse.move(splitBoxes.dragEndX, splitBoxes.dragEndY);
+      await page.mouse.down();
+      await page.mouse.move(splitBoxes.dragStartX, splitBoxes.dragStartY, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForFunction(
+        () => document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length >= 2,
+        null,
+        { timeout: 5000 }
+      );
+      await page.mouse.click(splitBoxes.dragStartX - 15, splitBoxes.dragStartY);
+      await page.waitForFunction(
+        () => document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length === 0,
+        null,
+        { timeout: 5000 }
+      );
+
       // Step 8 Large PDF Virtualization Test: 255-page PDF at 174% zoom keeps <=5 canvases in DOM memory
       const bigPdf = buildMultiPagePdf(255);
       await page.locator('#pdfFileInput').setInputFiles({

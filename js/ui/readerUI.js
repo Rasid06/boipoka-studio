@@ -334,6 +334,9 @@ export class ReaderUI {
               if (hit.range) selectionManager.renderHighlightForRange(hit.range);
               this._showTapRipple(t.clientX, t.clientY);
               translationManager.lookup(hit.word, { contextSentence: hit.contextSentence, rect: hit.rect });
+            } else {
+              selectionManager.clearHighlightOverlay();
+              this.onHideTooltip?.();
             }
           }
         }
