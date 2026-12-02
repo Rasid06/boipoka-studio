@@ -117,6 +117,123 @@ export function reconstructTextOrder(items = []) {
   return sanitizeExtractedText(parts.join(''));
 }
 
+function applyViewportToItemTransform(vpTransform, itemTransform) {
+  const m = Array.isArray(vpTransform) && vpTransform.length >= 6 ? vpTransform : [1, 0, 0, -1, 0, 800];
+  const t = Array.isArray(itemTransform) && itemTransform.length >= 6 ? itemTransform : [1, 0, 0, 1, 0, 0];
+  const x = m[0] * t[4] + m[2] * t[5] + m[4];
+  const y = m[1] * t[4] + m[3] * t[5] + m[5];
+  const fontH = Math.max(6, Math.hypot(m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3]));
+  return { x, y, fontH };
+}
+
+/**
+ * Reorder out-of-reading-order PDF text items (common in OCR/re-typeset novels)
+ * into clean visual line bands (top-to-bottom, left-to-right) so browser DOM
+ * text selection never jumps erratically across unrelated paragraphs.
+ */
+export function normalizeTextContentForSelection(textContent, viewport = null) {
+  const items = textContent?.items;
+  if (!Array.isArray(items) || items.length < 2) return textContent;
+  if (items.some((it) => !it || it.str === undefined)) {
+    return textContent;
+  }
+
+  const vpTransform = viewport?.transform || null;
+  const pageScale = Math.max(0.25, Number(viewport?.scale) || 1);
+  const entries = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it.str) continue;
+    const { x, y, fontH } = applyViewportToItemTransform(vpTransform, it.transform);
+    const w = Math.max(0, (Number(it.width) || 0) * pageScale);
+    entries.push({ item: it, idx: i, x, y, w, fontH });
+  }
+  if (entries.length < 2) return textContent;
+
+  let backwardY = 0;
+  let backwardXSameLine = 0;
+  for (let i = 1; i < entries.length; i++) {
+    const prev = entries[i - 1];
+    const curr = entries[i];
+    const tol = Math.max(4, Math.min(prev.fontH, curr.fontH) * 0.55);
+    if (curr.y < prev.y - tol) {
+      backwardY += 1;
+    } else if (
+      Math.abs(curr.y - prev.y) <= tol &&
+      curr.item.dir !== 'rtl' &&
+      curr.x < prev.x - 6
+    ) {
+      backwardXSameLine += 1;
+    }
+  }
+
+  if (backwardY === 0 && backwardXSameLine < 2) {
+    return textContent;
+  }
+
+  const pageWidth = Number(viewport?.width) || Math.max(...entries.map((e) => e.x + e.w), 600);
+  const midX = pageWidth * 0.5;
+  let crossingMid = 0;
+  let leftOnly = 0;
+  let rightOnly = 0;
+  for (const e of entries) {
+    if (!e.item.str.trim()) continue;
+    if (e.x < midX - 8 && e.x + e.w > midX + 8) crossingMid += 1;
+    else if (e.x + e.w <= midX + 4) leftOnly += 1;
+    else if (e.x >= midX - 4) rightOnly += 1;
+  }
+  const nonEmptyTotal = crossingMid + leftOnly + rightOnly;
+  const isTwoColumn =
+    nonEmptyTotal >= 12 &&
+    crossingMid / nonEmptyTotal < 0.08 &&
+    leftOnly / nonEmptyTotal >= 0.25 &&
+    rightOnly / nonEmptyTotal >= 0.25;
+
+  const sortBucketIntoLines = (bucket) => {
+    const byY = [...bucket].sort((a, b) => a.y - b.y || a.x - b.x || a.idx - b.idx);
+    const lines = [];
+    for (const entry of byY) {
+      const lastLine = lines[lines.length - 1];
+      const tol = lastLine ? Math.max(4, Math.min(lastLine.fontH, entry.fontH) * 0.55) : 0;
+      if (lastLine && Math.abs(entry.y - lastLine.y) <= tol) {
+        lastLine.items.push(entry);
+        const n = lastLine.items.length;
+        lastLine.y = (lastLine.y * (n - 1) + entry.y) / n;
+      } else {
+        lines.push({ y: entry.y, fontH: entry.fontH, items: [entry] });
+      }
+    }
+
+    const out = [];
+    for (const line of lines) {
+      const rtlCount = line.items.filter((e) => e.item.dir === 'rtl').length;
+      const isRtlLine = rtlCount > line.items.length / 2;
+      line.items.sort((a, b) => (isRtlLine ? b.x - a.x : a.x - b.x) || a.idx - b.idx);
+      const lineHadEol = line.items.some((e) => e.item.hasEOL);
+      for (let i = 0; i < line.items.length; i++) {
+        const orig = line.items[i].item;
+        out.push({
+          ...orig,
+          hasEOL: i === line.items.length - 1 ? lineHadEol : false
+        });
+      }
+    }
+    return out;
+  };
+
+  const sortedItems = isTwoColumn
+    ? [
+        ...sortBucketIntoLines(entries.filter((e) => e.x + e.w * 0.5 <= midX)),
+        ...sortBucketIntoLines(entries.filter((e) => e.x + e.w * 0.5 > midX))
+      ]
+    : sortBucketIntoLines(entries);
+
+  return {
+    ...textContent,
+    items: sortedItems
+  };
+}
+
 export class TextExtractor {
   constructor() {
     this.pageTextCache = new Map();

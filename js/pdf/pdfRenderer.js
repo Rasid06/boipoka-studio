@@ -9,7 +9,7 @@ import { detectTextLanguage } from '../language/languageDetector.js';
 import { ocrCache } from '../ocr/ocrCache.js';
 import { resolveOcrModel } from '../ocr/ocrCapabilityMatrix.js';
 import { perfMonitor } from '../utils/performance.js';
-import { reconstructTextOrder, evaluateTextUsability } from './textExtractor.js';
+import { reconstructTextOrder, evaluateTextUsability, normalizeTextContentForSelection } from './textExtractor.js';
 
 export class PdfRenderer {
   constructor() {
@@ -473,7 +473,8 @@ export class PdfRenderer {
         return;
       }
 
-      const orderedText = reconstructTextOrder(textContent.items);
+      const normalizedTextContent = normalizeTextContentForSelection(textContent, viewport);
+      const orderedText = reconstructTextOrder(normalizedTextContent.items);
       const usability = evaluateTextUsability(orderedText);
 
       const textLayerDiv = document.createElement('div');
@@ -496,14 +497,14 @@ export class PdfRenderer {
       const pdfjs = typeof globalThis !== 'undefined' ? globalThis.pdfjsLib : null;
       if (orderedText.length > 0 && pdfjs?.TextLayer) {
         const textLayer = new pdfjs.TextLayer({
-          textContentSource: textContent,
+          textContentSource: normalizedTextContent,
           container: textLayerDiv,
           viewport
         });
         await textLayer.render();
       } else if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
         await pdfjs.renderTextLayer({
-          textContentSource: textContent,
+          textContentSource: normalizedTextContent,
           container: textLayerDiv,
           viewport,
           textDivs: []

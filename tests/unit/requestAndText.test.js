@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 
 import { RequestManager } from '../../js/api/requestManager.js';
 import { sanitizeErrorMessage } from '../../js/core/errorHandler.js';
-import { cleanExtractedText, evaluateTextUsability, reconstructTextOrder, sanitizeExtractedText } from '../../js/pdf/textExtractor.js';
+import {
+  cleanExtractedText,
+  evaluateTextUsability,
+  normalizeTextContentForSelection,
+  reconstructTextOrder,
+  sanitizeExtractedText
+} from '../../js/pdf/textExtractor.js';
 import { extractWordAroundOffset } from '../../js/pdf/selectionManager.js';
 import { chunkTextBySentences } from '../../js/translation/chunkManager.js';
 import { prepareBanglaForTTS, sanitizeBanglaTtsText } from '../../js/utils/banglaTtsPrep.js';
@@ -109,4 +115,35 @@ test('prepareBanglaForTTS cleans markdown/URL noise and chunks strictly on sente
   const longChunks = prepareBanglaForTTS(longClause);
   assert.ok(longChunks.length >= 2);
   assert.ok(longChunks.every((c) => c.length <= 260));
+});
+
+test('normalizeTextContentForSelection reorders scrambled single-column PDF streams into reading order without scrambling 2-column pages', () => {
+  const vp = { scale: 1, width: 600, transform: [1, 0, 0, -1, 0, 800] };
+  const scrambled = {
+    items: [
+      { str: 'First', dir: 'ltr', width: 30, transform: [12, 0, 0, 12, 72, 700], hasEOL: false },
+      { str: 'Bottom', dir: 'ltr', width: 40, transform: [12, 0, 0, 12, 72, 500], hasEOL: true },
+      { str: 'top', dir: 'ltr', width: 25, transform: [12, 0, 0, 12, 140, 700], hasEOL: true },
+      { str: 'Second', dir: 'ltr', width: 42, transform: [12, 0, 0, 12, 72, 680], hasEOL: true }
+    ]
+  };
+  const norm = normalizeTextContentForSelection(scrambled, vp);
+  assert.deepEqual(
+    norm.items.map((i) => i.str),
+    ['First', 'top', 'Second', 'Bottom']
+  );
+
+  // Clean 2-column academic page preserves column-major reading order (all left column before right column)
+  const twoColItems = [];
+  for (let i = 0; i < 8; i++) {
+    twoColItems.push({ str: `L${i}`, dir: 'ltr', width: 120, transform: [12, 0, 0, 12, 60, 700 - i * 24], hasEOL: true });
+  }
+  for (let i = 0; i < 8; i++) {
+    twoColItems.push({ str: `R${i}`, dir: 'ltr', width: 120, transform: [12, 0, 0, 12, 340, 700 - i * 24], hasEOL: true });
+  }
+  const normCol = normalizeTextContentForSelection({ items: twoColItems }, vp);
+  assert.deepEqual(
+    normCol.items.map((i) => i.str),
+    ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7']
+  );
 });

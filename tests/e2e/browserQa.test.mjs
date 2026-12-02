@@ -799,6 +799,67 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       await page.mouse.up();
       assert.ok(draggedText.length > 5 && draggedText.length < 100, `Gap drag must stay on target line instead of jumping down page (got length=${draggedText.length})`);
 
+      // Verify out-of-order PDF stream text items (italic/word-batch scattered streams) select cleanly without jumping paragraphs
+      const outOfOrderPdf = (() => {
+        const objects = [
+          '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+          '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+          '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+          '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>\nendobj\n'
+        ];
+        const stream = [
+          'BT /F1 12 Tf 72 700 Td (First) Tj 36 0 Td (line) Tj 28 0 Td (at) Tj 18 0 Td (top) Tj ET',
+          'BT /F1 12 Tf 72 560 Td (Bottom) Tj 45 0 Td (paragraph) Tj 55 0 Td (scattered) Tj ET',
+          'BT /F1 12 Tf 72 680 Td (Second) Tj 44 0 Td (line) Tj 28 0 Td (right) Tj 32 0 Td (below) Tj ET'
+        ].join('\n');
+        objects.push(`5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
+        let pdf = '%PDF-1.4\n';
+        const offsets = [0];
+        for (const o of objects) {
+          offsets.push(Buffer.byteLength(pdf));
+          pdf += o;
+        }
+        const xref = Buffer.byteLength(pdf);
+        pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+        for (let i = 1; i <= objects.length; i++) {
+          pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+        }
+        pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+        return Buffer.from(pdf, 'utf8');
+      })();
+
+      await page.locator('#pdfFileInput').setInputFiles({
+        name: 'out-of-order-stream.pdf',
+        mimeType: 'application/pdf',
+        buffer: outOfOrderPdf
+      });
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 10000
+      });
+      await page.waitForTimeout(220);
+      const line1Boxes = await page.evaluate(() => {
+        document.getElementById('selectionMiniBar')?.classList.add('hidden');
+        const spans = Array.from(document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .textLayer span'));
+        const f = spans.find((s) => (s.textContent || '').includes('First'));
+        const t = spans.find((s) => (s.textContent || '').includes('top'));
+        if (!f || !t) return null;
+        f.scrollIntoView({ behavior: 'auto', block: 'center' });
+        const fr = f.getBoundingClientRect();
+        const tr = t.getBoundingClientRect();
+        return { startX: fr.left + 2, endX: tr.right - 2, y: fr.top + fr.height / 2 };
+      });
+      assert.ok(line1Boxes, 'Out-of-order stream PDF line 1 spans must exist');
+      await page.waitForTimeout(150);
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await page.mouse.move(line1Boxes.startX, line1Boxes.y);
+      await page.mouse.down();
+      await page.mouse.move(line1Boxes.endX, line1Boxes.y, { steps: 10 });
+      const orderedSel = await page.evaluate(() => window.getSelection()?.toString() || '');
+      await page.mouse.up();
+      assert.equal(orderedSel.includes('Bottom'), false, `Line 1 drag must never pull in out-of-order Bottom paragraph (got ${JSON.stringify(orderedSel)})`);
+      assert.ok(orderedSel.includes('First') && orderedSel.includes('top'), `Expected clean Line 1 selection (got ${JSON.stringify(orderedSel)})`);
+
       // Step 8 Large PDF Virtualization Test: 255-page PDF at 174% zoom keeps <=5 canvases in DOM memory
       const bigPdf = buildMultiPagePdf(255);
       await page.locator('#pdfFileInput').setInputFiles({
