@@ -8,7 +8,7 @@ import { ocrManager } from '../ocr/ocrManager.js';
 import { pageManager } from '../pdf/pageManager.js';
 import { generateSampleLiteraryPdf, pdfManager } from '../pdf/pdfManager.js';
 import { pdfRenderer } from '../pdf/pdfRenderer.js';
-import { selectionManager } from '../pdf/selectionManager.js';
+import { getCleanSelectionText, selectionManager } from '../pdf/selectionManager.js';
 import { textExtractor } from '../pdf/textExtractor.js';
 import { translationManager } from '../translation/translationManager.js';
 import { perfMonitor } from '../utils/performance.js';
@@ -321,7 +321,7 @@ export class ReaderUI {
           return;
         }
         const sel = window.getSelection();
-        if (sel && !sel.isCollapsed && sel.toString().trim().length >= 2) {
+        if (sel && !sel.isCollapsed && getCleanSelectionText(sel).length >= 2) {
           selectionManager.handleSelection(false);
           return;
         }
@@ -362,25 +362,52 @@ export class ReaderUI {
     window.addEventListener('pointercancel', clearSelectingLayer);
     window.addEventListener('blur', clearSelectingLayer);
 
-    // Selection Listeners
+    // Selection Listeners (mouseup, split-span dblclick expansion & mobile selectionchange)
+    this.els.readerViewport?.addEventListener('dblclick', (e) => {
+      if (!stateManager.getState().pdfDoc) return;
+      const target = e.target;
+      if (!target?.closest?.('.textLayer') && !target?.closest?.('.ocrTextOverlay')) return;
+      const hit = selectionManager.extractWordAtTapPoint(e.clientX, e.clientY);
+      if (hit?.range) {
+        try {
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(hit.range);
+        } catch {
+          // Keep native browser selection if Range update fails
+        }
+      }
+      selectionManager.handleSelection(false);
+    });
     this.els.readerViewport?.addEventListener('mouseup', () => selectionManager.handleSelection(false));
+    this.els.readerViewport?.addEventListener('copy', (e) => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !e.clipboardData) return;
+      const anchorEl = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
+      if (!anchorEl || !this.els.pdfPagesContainer?.contains(anchorEl)) return;
+      const clean = getCleanSelectionText(sel);
+      if (clean) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', clean);
+      }
+    });
     document.addEventListener('selectionchange', () => {
       if (!stateManager.getState().pdfDoc) return;
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || sel.toString().trim().length < 2) {
+      const cleanSel = sel && !sel.isCollapsed ? getCleanSelectionText(sel) : '';
+      if (!cleanSel || cleanSel.length < 2) {
         this.hideMobilePill();
         return;
       }
       if (window.innerWidth < 768) {
         try {
           const rect = sel.getRangeAt(0).getBoundingClientRect();
-          const txt = sel.toString().trim();
           stateManager.getState().pendingMobileSelection = {
-            text: txt,
+            text: cleanSel,
             contextSentence: selectionManager.extractSurroundingContext(sel),
             rect
           };
-          const preview = txt.length > 18 ? `${txt.slice(0, 18)}…` : txt;
+          const preview = cleanSel.length > 18 ? `${cleanSel.slice(0, 18)}…` : cleanSel;
           this.els.mobileTranslatePillText.textContent = `Translate: "${preview}"`;
           this.els.mobileTranslatePill.classList.remove('hidden');
         } catch {

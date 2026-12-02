@@ -10,7 +10,7 @@ import {
   reconstructTextOrder,
   sanitizeExtractedText
 } from '../../js/pdf/textExtractor.js';
-import { extractWordAroundOffset } from '../../js/pdf/selectionManager.js';
+import { cleanJoinedSelectionString, extractWordAroundOffset } from '../../js/pdf/selectionManager.js';
 import { chunkTextBySentences } from '../../js/translation/chunkManager.js';
 import { prepareBanglaForTTS, sanitizeBanglaTtsText } from '../../js/utils/banglaTtsPrep.js';
 
@@ -146,4 +146,8 @@ test('normalizeTextContentForSelection reorders scrambled single-column PDF stre
     normCol.items.map((i) => i.str),
     ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7']
   );
+
+  // cleanJoinedSelectionString rejoins hyphenated breaks, normalizes spaces, and adds space after punctuation
+  const cleaned = cleanJoinedSelectionString('She   hand-\n  grabbed   her eyes,both   looked  at  once.Her');
+  assert.equal(cleaned, 'She handgrabbed her eyes, both looked at once. Her');
 });

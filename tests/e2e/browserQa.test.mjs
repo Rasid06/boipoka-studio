@@ -860,6 +860,101 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       assert.equal(orderedSel.includes('Bottom'), false, `Line 1 drag must never pull in out-of-order Bottom paragraph (got ${JSON.stringify(orderedSel)})`);
       assert.ok(orderedSel.includes('First') && orderedSel.includes('top'), `Expected clean Line 1 selection (got ${JSON.stringify(orderedSel)})`);
 
+      // Verify split-kerning spans (<span>gr</span><span>abbed</span>) & word-gap spacing in dblclick and drag selection
+      const splitPdf = (() => {
+        const objects = [
+          '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+          '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+          '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R /F2 6 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+          '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>\nendobj\n'
+        ];
+        const stream = [
+          'BT /F1 12 Tf 72 700 Td (gr) Tj ET',
+          'BT /F2 12 Tf 82 700 Td (abbed) Tj ET',
+          'BT /F1 12 Tf 122 700 Td (eyes,) Tj ET',
+          'BT /F1 12 Tf 148 700 Td (both) Tj ET',
+          'BT /F1 12 Tf 72 680 Td (looked) Tj ET',
+          'BT /F1 12 Tf 114 680 Td (so) Tj ET'
+        ].join('\n');
+        objects.push(`5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
+        objects.push('6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+        let pdf = '%PDF-1.4\n';
+        const offsets = [0];
+        for (const o of objects) {
+          offsets.push(Buffer.byteLength(pdf));
+          pdf += o;
+        }
+        const xref = Buffer.byteLength(pdf);
+        pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+        for (let i = 1; i <= objects.length; i++) {
+          pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+        }
+        pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+        return Buffer.from(pdf, 'utf8');
+      })();
+      await page.locator('#pdfFileInput').setInputFiles({
+        name: 'split-kerning.pdf',
+        mimeType: 'application/pdf',
+        buffer: splitPdf
+      });
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 10000
+      });
+      await page.waitForTimeout(200);
+      const splitBoxes = await page.evaluate(() => {
+        const wrapper = document.querySelector('.pdf-page-wrapper[data-page-number="1"]');
+        const tl = wrapper?.querySelector('.textLayer');
+        const c = wrapper?.querySelector('canvas');
+        const spans = Array.from(tl?.querySelectorAll('span') || []);
+        const abbed = spans.find((s) => (s.textContent || '').includes('abbed'));
+        const gr = spans.find((s) => s.textContent === 'gr');
+        const so = spans.find((s) => (s.textContent || '').includes('so'));
+        if (!abbed || !gr || !so) return null;
+        gr.scrollIntoView({ behavior: 'auto', block: 'center' });
+        const ar = abbed.getBoundingClientRect();
+        const grR = gr.getBoundingClientRect();
+        const soR = so.getBoundingClientRect();
+        return {
+          tlW: tl.getBoundingClientRect().width,
+          cW: c.getBoundingClientRect().width,
+          dblX: ar.left + ar.width / 2,
+          dblY: ar.top + ar.height / 2,
+          dragStartX: grR.left + 2,
+          dragStartY: grR.top + grR.height / 2,
+          dragEndX: soR.right - 2,
+          dragEndY: soR.top + soR.height / 2
+        };
+      });
+      assert.ok(splitBoxes, 'Split-kerning spans must exist');
+      assert.ok(Math.abs(splitBoxes.tlW - splitBoxes.cW) <= 1, `textLayer width (${splitBoxes.tlW}) must lock 1:1 with canvas (${splitBoxes.cW})`);
+      await page.waitForTimeout(150);
+      await page.mouse.dblclick(splitBoxes.dblX, splitBoxes.dblY);
+      await page.waitForFunction(() => document.getElementById('sbWordTitle')?.textContent?.toLowerCase().includes('grabbed'), null, { timeout: 6000 });
+      const dblWord = await page.evaluate(() => window.getSelection()?.toString() || '');
+      assert.equal(dblWord.toLowerCase(), 'grabbed', `Double-clicking split span must expand to full word "grabbed" (got ${JSON.stringify(dblWord)})`);
+
+      // Drag across word gaps & line break -> mini-bar Translate emits clean spaced text ("grabbed eyes, both looked so")
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => {
+        document.getElementById('selectionMiniBar')?.classList.add('hidden');
+        window.getSelection()?.removeAllRanges();
+      });
+      await page.mouse.move(splitBoxes.dragStartX, splitBoxes.dragStartY);
+      await page.mouse.down();
+      await page.mouse.move(splitBoxes.dragEndX, splitBoxes.dragEndY, { steps: 10 });
+      await page.mouse.up();
+      await page.waitForSelector('#miniTranslateBtn', { state: 'visible', timeout: 6000 });
+      await page.click('#miniTranslateBtn');
+      await page.waitForFunction(
+        () => {
+          const t = document.getElementById('sbWordTitle')?.textContent || '';
+          return t.includes('grabbed') && t.includes('eyes, both') && t.includes('looked so');
+        },
+        null,
+        { timeout: 6000 }
+      );
+
       // Step 8 Large PDF Virtualization Test: 255-page PDF at 174% zoom keeps <=5 canvases in DOM memory
       const bigPdf = buildMultiPagePdf(255);
       await page.locator('#pdfFileInput').setInputFiles({

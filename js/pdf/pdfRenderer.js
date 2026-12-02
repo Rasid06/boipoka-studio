@@ -479,10 +479,10 @@ export class PdfRenderer {
 
       const textLayerDiv = document.createElement('div');
       textLayerDiv.className = 'textLayer';
-      textLayerDiv.style.width = `${cssWidth}px`;
-      textLayerDiv.style.height = `${cssHeight}px`;
+      const userUnit = Number(viewport.userUnit) || 1;
       const resolvedScale = String(viewport.scale || state.scale);
-      textLayerDiv.style.setProperty('--scale-factor', resolvedScale);
+      textLayerDiv.style.setProperty('--user-unit', String(userUnit));
+      textLayerDiv.style.setProperty('--scale-factor', String(state.scale));
       textLayerDiv.style.setProperty('--total-scale-factor', resolvedScale);
       textLayerDiv.style.setProperty('--scale-round-x', '1px');
       textLayerDiv.style.setProperty('--scale-round-y', '1px');
@@ -510,6 +510,10 @@ export class PdfRenderer {
           textDivs: []
         }).promise;
       }
+
+      // Lock .textLayer dimensions 1:1 with rendered canvas/wrapper CSS pixels to prevent scale drift
+      textLayerDiv.style.width = `${cssWidth}px`;
+      textLayerDiv.style.height = `${cssHeight}px`;
 
       if (orderedText.length > 0 && !textLayerDiv.querySelector('.endOfContent')) {
         const endOfContent = document.createElement('div');

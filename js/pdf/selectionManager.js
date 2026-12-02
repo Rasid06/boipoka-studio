@@ -12,6 +12,99 @@ const WORD_CHAR_RE = /[\p{L}\p{M}'-]/u;
 const CJK_CHAR_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\u31F0-\u31FF]/;
 const KANA_RE = /[\u3040-\u30FF\u31F0-\u31FF]/;
 
+export function cleanJoinedSelectionString(raw) {
+  let text = sanitizeExtractedText(String(raw || ''));
+  if (!text) return '';
+  // Rejoin hyphenated line breaks across wrapped lines (keep compound hyphens without whitespace)
+  text = text.replace(/(\p{L})-\s+(\p{Ll})/gu, '$1$2');
+  text = text.replace(/([A-Za-z])-\s+([a-z])/g, '$1$2');
+  // Normalize whitespace
+  text = text.replace(/\s+/g, ' ').trim();
+  // Ensure space after sentence/clause punctuation if merged across spans (e.g., "eyes,both" -> "eyes, both")
+  text = text.replace(/([.,!?;:])([A-Za-z])/g, '$1 $2');
+  return text;
+}
+
+/**
+ * Geometry-aware DOM Selection reader: walks intersecting text nodes in Range,
+ * inserts spaces across visual line wraps (>4px vertical diff) and word gaps (>2px horizontal diff),
+ * rejoins hyphenated breaks, and cleans punctuation spacing.
+ */
+export function getCleanSelectionText(selection) {
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return '';
+  const range = selection.getRangeAt(0);
+  if (!range || range.collapsed) return '';
+
+  if (
+    range.startContainer === range.endContainer &&
+    range.startContainer?.nodeType === 3
+  ) {
+    const raw = (range.startContainer.nodeValue || '').slice(range.startOffset, range.endOffset);
+    return cleanJoinedSelectionString(raw);
+  }
+
+  const root =
+    range.commonAncestorContainer?.nodeType === 1
+      ? range.commonAncestorContainer
+      : range.commonAncestorContainer?.parentElement || (typeof document !== 'undefined' ? document.body : null);
+  if (!root || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') {
+    return cleanJoinedSelectionString(selection.toString());
+  }
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const parts = [];
+  let prevRect = null;
+  let lastCharWasSpace = true;
+
+  let node;
+  while ((node = walker.nextNode())) {
+    if (typeof range.intersectsNode === 'function' && !range.intersectsNode(node)) {
+      continue;
+    }
+    const parentEl = node.parentElement;
+    if (parentEl && (parentEl.closest('.endOfContent') || parentEl.closest('.pdf-page-badge'))) {
+      continue;
+    }
+
+    const fullText = node.nodeValue || '';
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : fullText.length;
+    const slice = fullText.slice(start, end);
+    if (!slice) continue;
+
+    let rect = null;
+    try {
+      const subRange = document.createRange();
+      subRange.setStart(node, start);
+      subRange.setEnd(node, end);
+      const r = subRange.getBoundingClientRect();
+      if (r && (r.width > 0 || r.height > 0)) rect = r;
+    } catch {
+      // Fallback to parent rect
+    }
+    if (!rect) {
+      const pr = parentEl?.getBoundingClientRect?.();
+      if (pr && (pr.width > 0 || pr.height > 0)) rect = pr;
+    }
+
+    if (parts.length > 0 && rect && prevRect) {
+      const startsWithSpace = /^\s/.test(slice);
+      const lineWrapped = Math.abs(rect.top - prevRect.top) > 4;
+      const wordGapped = rect.left - prevRect.right > 2;
+      if (!lastCharWasSpace && !startsWithSpace && (lineWrapped || wordGapped)) {
+        parts.push(' ');
+      }
+    }
+
+    parts.push(slice);
+    lastCharWasSpace = /\s$/.test(slice);
+    if (rect) prevRect = rect;
+  }
+
+  const joined = parts.join('');
+  return joined ? cleanJoinedSelectionString(joined) : cleanJoinedSelectionString(selection.toString());
+}
+
 /**
  * Extract a single word token at a given character offset, using Intl.Segmenter
  * for CJK/Japanese text so tapping does not select an entire clause.
@@ -84,6 +177,30 @@ export class SelectionManager {
     this.containerEl = containerEl;
   }
 
+  _findContextSentence(textLayer, queryText, maxSideChars = 150) {
+    try {
+      if (!textLayer || !queryText) return '';
+      const spans = textLayer.querySelectorAll('span');
+      const rawLayerText = spans && spans.length > 0
+        ? Array.from(spans).map((s) => s.textContent || '').join(' ')
+        : (textLayer.innerText || textLayer.textContent || '');
+      const fullText = sanitizeExtractedText(rawLayerText).replace(/\s+/g, ' ').trim();
+      if (!fullText) return '';
+
+      const idx = fullText.toLowerCase().indexOf(queryText.toLowerCase());
+      if (idx === -1) return '';
+
+      let s = idx;
+      while (s > 0 && !/[।.!?؟。！？]/.test(fullText[s - 1]) && idx - s < maxSideChars) s--;
+      let eIdx = idx + queryText.length;
+      while (eIdx < fullText.length && !/[।.!?؟。！？]/.test(fullText[eIdx]) && eIdx - (idx + queryText.length) < maxSideChars) eIdx++;
+      if (eIdx < fullText.length && /[।.!?؟。！？]/.test(fullText[eIdx])) eIdx++;
+      return fullText.slice(s, eIdx).trim();
+    } catch {
+      return '';
+    }
+  }
+
   extractSurroundingContext(selection) {
     try {
       const anchorNode = selection.anchorNode;
@@ -94,24 +211,8 @@ export class SelectionManager {
       if (!pageWrapper) return '';
 
       const textLayer = pageWrapper.querySelector('.textLayer') || pageWrapper.querySelector('.ocrTextOverlay');
-      if (!textLayer) return '';
-      const spans = textLayer.querySelectorAll('span');
-      const rawLayerText = spans.length > 0
-        ? Array.from(spans).map((s) => s.textContent || '').join(' ')
-        : (textLayer.innerText || textLayer.textContent || '');
-      const fullText = sanitizeExtractedText(rawLayerText).replace(/\s+/g, ' ').trim();
-      const selected = selection.toString().trim();
-      if (!fullText || !selected) return '';
-
-      const idx = fullText.toLowerCase().indexOf(selected.toLowerCase());
-      if (idx === -1) return '';
-
-      let start = idx;
-      while (start > 0 && !/[।.!?؟。！？]/.test(fullText[start - 1]) && idx - start < 160) start--;
-      let end = idx + selected.length;
-      while (end < fullText.length && !/[।.!?؟。！？]/.test(fullText[end]) && end - (idx + selected.length) < 160) end++;
-      if (end < fullText.length && /[।.!?؟。！？]/.test(fullText[end])) end++;
-      return fullText.slice(start, end).trim();
+      const selected = getCleanSelectionText(selection);
+      return this._findContextSentence(textLayer, selected, 160);
     } catch {
       return '';
     }
@@ -165,43 +266,112 @@ export class SelectionManager {
       state.sourceLanguage !== 'auto'
         ? state.sourceLanguage
         : state.detectedDocLanguage?.perPage?.[state.currentPage]?.language || state.detectedDocLanguage?.language;
+
+    // Merge split kerning spans on the same visual line (e.g. <span>gr</span><span>abbed</span>)
+    const layerEl = parentEl.closest('.textLayer') || parentEl.closest('.ocrTextOverlay');
+    if (layerEl && layerEl.classList.contains('textLayer') && typeof document.createTreeWalker === 'function') {
+      let hitRect = parentEl.getBoundingClientRect();
+      try {
+        const caretRange = document.createRange();
+        caretRange.setStart(textNode, Math.min(offset, str.length));
+        caretRange.setEnd(textNode, Math.min(str.length, Math.max(offset + 1, Math.min(offset, str.length))));
+        const cr = caretRange.getBoundingClientRect();
+        if (cr && (cr.width > 0 || cr.height > 0)) hitRect = cr;
+      } catch {
+        // Use parent rect
+      }
+
+      const lineTol = Math.max(4, (hitRect.height || 14) * 0.6);
+      const lineNodes = [];
+      const walker = document.createTreeWalker(layerEl, NodeFilter.SHOW_TEXT, null);
+      let n;
+      while ((n = walker.nextNode())) {
+        const val = n.nodeValue || '';
+        if (!val) continue;
+        const p = n.parentElement;
+        if (p && (p.closest('.endOfContent') || p.closest('.pdf-page-badge'))) continue;
+        const r = p?.getBoundingClientRect?.();
+        if (!r || (r.width === 0 && r.height === 0)) continue;
+        if (Math.abs(r.top - hitRect.top) <= lineTol) {
+          lineNodes.push({ node: n, text: val, rect: r, rtl: p?.dir === 'rtl' });
+        }
+      }
+
+      if (lineNodes.length > 0 && lineNodes.some((x) => x.node === textNode)) {
+        const isRtlLine = lineNodes.filter((x) => x.rtl).length > lineNodes.length / 2;
+        lineNodes.sort((a, b) => (isRtlLine ? b.rect.left - a.rect.left : a.rect.left - b.rect.left));
+
+        let mergedLine = '';
+        const segments = [];
+        let mergedOffset = -1;
+        let prevRect = null;
+        let prevEndsSpace = true;
+
+        for (const item of lineNodes) {
+          if (mergedLine.length > 0 && prevRect) {
+            const startsSpace = /^\s/.test(item.text);
+            const gap = isRtlLine ? prevRect.left - item.rect.right : item.rect.left - prevRect.right;
+            if (!prevEndsSpace && !startsSpace && gap > 2.2) {
+              mergedLine += ' ';
+            }
+          }
+          const segStart = mergedLine.length;
+          if (item.node === textNode) {
+            mergedOffset = segStart + Math.max(0, Math.min(offset, item.text.length));
+          }
+          mergedLine += item.text;
+          const segEnd = mergedLine.length;
+          segments.push({ node: item.node, start: segStart, end: segEnd });
+          prevRect = item.rect;
+          prevEndsSpace = /\s$/.test(item.text);
+        }
+
+        if (mergedOffset >= 0) {
+          const hitToken = extractWordAroundOffset(mergedLine, mergedOffset, langHint);
+          if (!hitToken) return null;
+          const { word, start, end } = hitToken;
+
+          let range = null;
+          let rect = hitRect;
+          const startSeg = segments.find((s) => start >= s.start && start < s.end) || segments[0];
+          const endSeg = segments.find((s) => end > s.start && end <= s.end) || segments[segments.length - 1];
+          if (startSeg && endSeg) {
+            try {
+              range = document.createRange();
+              range.setStart(startSeg.node, Math.max(0, start - startSeg.start));
+              range.setEnd(endSeg.node, Math.max(0, end - endSeg.start));
+              const r = range.getBoundingClientRect();
+              if (r && (r.width > 0 || r.height > 0)) rect = r;
+            } catch {
+              range = null;
+            }
+          }
+
+          const contextSentence = this._findContextSentence(layerEl, word, 150);
+          return { word, contextSentence, rect, range };
+        }
+      }
+    }
+
     const hitToken = extractWordAroundOffset(str, offset, langHint);
     if (!hitToken) return null;
     const { word, start, end } = hitToken;
 
     let rect = parentEl.getBoundingClientRect();
+    let range = null;
     try {
       const wordRange = document.createRange();
       wordRange.setStart(textNode, start);
       wordRange.setEnd(textNode, end);
+      range = wordRange;
       const r = wordRange.getBoundingClientRect();
       if (r && (r.width > 0 || r.height > 0)) rect = r;
     } catch {
       // Fallback to parent rect
     }
 
-    let contextSentence = '';
-    try {
-      const textLayer = parentEl.closest('.textLayer') || parentEl.closest('.ocrTextOverlay');
-      const spans = textLayer?.querySelectorAll('span');
-      const rawLayerText = spans && spans.length > 0
-        ? Array.from(spans).map((s) => s.textContent || '').join(' ')
-        : (textLayer?.innerText || textLayer?.textContent || '');
-      const fullText = sanitizeExtractedText(rawLayerText).replace(/\s+/g, ' ').trim();
-      const idx = fullText.toLowerCase().indexOf(word.toLowerCase());
-      if (idx !== -1) {
-        let s = idx;
-        while (s > 0 && !/[।.!?؟。！？]/.test(fullText[s - 1]) && idx - s < 150) s--;
-        let eIdx = idx + word.length;
-        while (eIdx < fullText.length && !/[।.!?؟。！？]/.test(fullText[eIdx]) && eIdx - (idx + word.length) < 150) eIdx++;
-        if (eIdx < fullText.length && /[।.!?؟。！？]/.test(fullText[eIdx])) eIdx++;
-        contextSentence = fullText.slice(s, eIdx).trim();
-      }
-    } catch {
-      contextSentence = '';
-    }
-
-    return { word, contextSentence, rect };
+    const contextSentence = this._findContextSentence(layerEl, word, 150);
+    return { word, contextSentence, rect, range };
   }
 
   handleSelection(fromSelectionChange = false) {
@@ -218,7 +388,7 @@ export class SelectionManager {
         return;
       }
 
-      const selectedText = selection.toString().trim();
+      const selectedText = getCleanSelectionText(selection);
       if (!selectedText || selectedText.length < 2) {
         eventBus.emit('selection:cleared');
         return;
@@ -247,8 +417,7 @@ export class SelectionManager {
       this.lastTimestamp = now;
 
       const contextSentence = sanitizeExtractedText(this.extractSurroundingContext(selection));
-      const cleanSelected = sanitizeExtractedText(selectedText) || selectedText;
-      eventBus.emit('selection:text', { text: cleanSelected, contextSentence, rect });
+      eventBus.emit('selection:text', { text: selectedText, contextSentence, rect });
     }, delay);
   }
 }
