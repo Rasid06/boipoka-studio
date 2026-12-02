@@ -167,29 +167,11 @@ export function normalizeTextContentForSelection(textContent, viewport = null) {
     }
   }
 
-  if (backwardY === 0 && backwardXSameLine < 2) {
+  if (backwardY === 0 && backwardXSameLine === 0) {
     return textContent;
   }
 
-  const pageWidth = Number(viewport?.width) || Math.max(...entries.map((e) => e.x + e.w), 600);
-  const midX = pageWidth * 0.5;
-  let crossingMid = 0;
-  let leftOnly = 0;
-  let rightOnly = 0;
-  for (const e of entries) {
-    if (!e.item.str.trim()) continue;
-    if (e.x < midX - 8 && e.x + e.w > midX + 8) crossingMid += 1;
-    else if (e.x + e.w <= midX + 4) leftOnly += 1;
-    else if (e.x >= midX - 4) rightOnly += 1;
-  }
-  const nonEmptyTotal = crossingMid + leftOnly + rightOnly;
-  const isTwoColumn =
-    nonEmptyTotal >= 12 &&
-    crossingMid / nonEmptyTotal < 0.08 &&
-    leftOnly / nonEmptyTotal >= 0.25 &&
-    rightOnly / nonEmptyTotal >= 0.25;
-
-  const sortBucketIntoLines = (bucket) => {
+  const groupIntoLines = (bucket) => {
     const byY = [...bucket].sort((a, b) => a.y - b.y || a.x - b.x || a.idx - b.idx);
     const lines = [];
     for (const entry of byY) {
@@ -203,7 +185,41 @@ export function normalizeTextContentForSelection(textContent, viewport = null) {
         lines.push({ y: entry.y, fontH: entry.fontH, items: [entry] });
       }
     }
+    return lines;
+  };
 
+  const pageWidth = Number(viewport?.width) || Math.max(...entries.map((e) => e.x + e.w), 600);
+  const midX = pageWidth * 0.5;
+  const fullLines = groupIntoLines(entries);
+  let bridgingMidLines = 0;
+  let splitGutterLines = 0;
+  for (const line of fullLines) {
+    const nonSpace = line.items.filter((e) => e.item.str.trim()).sort((a, b) => a.x - b.x);
+    if (nonSpace.length === 0) continue;
+    const minGutter = Math.max(22, line.fontH * 1.8);
+    let spansMid = nonSpace.some((e) => e.x < midX - 6 && e.x + e.w > midX + 6);
+    if (!spansMid) {
+      for (let k = 1; k < nonSpace.length; k++) {
+        const prev = nonSpace[k - 1];
+        const next = nonSpace[k];
+        const prevRight = prev.x + prev.w;
+        if (prevRight <= midX + 6 && next.x >= midX - 6) {
+          if (next.x - prevRight <= minGutter) {
+            spansMid = true;
+          } else {
+            splitGutterLines += 1;
+          }
+          break;
+        }
+      }
+    }
+    if (spansMid) bridgingMidLines += 1;
+  }
+
+  const isTwoColumn = splitGutterLines >= 4 && bridgingMidLines <= 1;
+
+  const sortBucketIntoLines = (bucket) => {
+    const lines = groupIntoLines(bucket);
     const out = [];
     for (const line of lines) {
       const rtlCount = line.items.filter((e) => e.item.dir === 'rtl').length;

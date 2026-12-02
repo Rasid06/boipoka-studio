@@ -20,8 +20,7 @@
   border-radius: 10px;
   overflow: hidden;
   background-color: #faf9f6;
-  contain: layout style paint;
-  will-change: transform;
+  contain: layout style;
   transition: filter 0.22s ease, background-color 0.22s ease, border-color 0.22s ease;
 }
 
@@ -33,6 +32,7 @@
   position: absolute;
   inset: 0;
   overflow: clip;
+  isolation: isolate;
   opacity: 1;
   line-height: 1;
   --user-unit: 1;

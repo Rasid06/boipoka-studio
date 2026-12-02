@@ -147,6 +147,25 @@ test('normalizeTextContentForSelection reorders scrambled single-column PDF stre
     ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7']
   );
 
+  // Word-by-word single-column novel (no item straddling midX, normal word gap across midX) must stay row-ordered, NOT split into left/right halves!
+  const wordNovelItems = [];
+  for (let row = 0; row < 5; row++) {
+    const y = 700 - row * 22;
+    wordNovelItems.push({ str: `W${row}a`, dir: 'ltr', width: 40, transform: [12, 0, 0, 12, 80, y], hasEOL: false });
+    wordNovelItems.push({ str: `W${row}b`, dir: 'ltr', width: 40, transform: [12, 0, 0, 12, 240, y], hasEOL: false });
+    wordNovelItems.push({ str: `W${row}c`, dir: 'ltr', width: 40, transform: [12, 0, 0, 12, 294, y], hasEOL: false });
+    wordNovelItems.push({ str: `W${row}d`, dir: 'ltr', width: 40, transform: [12, 0, 0, 12, 460, y], hasEOL: true });
+  }
+  // Scramble one item upward to trigger reorder
+  const tmp = wordNovelItems[2];
+  wordNovelItems[2] = wordNovelItems[9];
+  wordNovelItems[9] = tmp;
+  const normNovel = normalizeTextContentForSelection({ items: wordNovelItems }, vp);
+  assert.deepEqual(
+    normNovel.items.slice(0, 4).map((i) => i.str),
+    ['W0a', 'W0b', 'W0c', 'W0d']
+  );
+
   // cleanJoinedSelectionString rejoins hyphenated breaks, normalizes spaces, and adds space after punctuation
   const cleaned = cleanJoinedSelectionString('She   hand-\n  grabbed   her eyes,both   looked  at  once.Her');
   assert.equal(cleaned, 'She handgrabbed her eyes, both looked at once. Her');
