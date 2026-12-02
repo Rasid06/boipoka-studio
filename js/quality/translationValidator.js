@@ -83,6 +83,7 @@ export class TranslationValidator {
   async validate({
     sourceText,
     initialTranslation,
+    existingNuance = '',
     sourceLanguage,
     targetLanguage,
     profile,
@@ -97,20 +98,23 @@ export class TranslationValidator {
     const srcName = getLanguageDisplayName(sourceLanguage);
     const tgtName = getLanguageDisplayName(targetLanguage);
     const profileGuidance = buildProfileInstructions(profile, literaryStyle, targetLanguage, false);
+    const bookCtx = contextInfo?.documentTitle ? `Book/Document: "${contextInfo.documentTitle}". ` : '';
 
     const { data, latencyMs } = await aiProvider.generateStructured({
-      systemInstruction: `You are a meticulous bilingual Translation Quality Control (TQC) reviewer for ${srcName} (${sourceLanguage}) -> ${tgtName} (${targetLanguage}).
-Evaluate all 10 criteria: (1) semantic accuracy, (2) contextual accuracy, (3) grammar & fluency, (4) terminology consistency, (5) completeness, (6) missing or invented info, (7) names/dates/numbers/references, (8) tone & register, (9) language-pair correctness (must be in ${tgtName}), and (10) script & writing-direction correctness.
-Only assign numeric subscores (0-100) for dimensions you genuinely evaluated; leave a dimension null if context is insufficient. Distinguish genuine errors ("error") from optional stylistic improvements ("style"). ${profileGuidance}`,
+      systemInstruction: `You are a meticulous bilingual Translation Quality Control (TQC) reviewer for ${srcName} (${sourceLanguage}) -> ${tgtName} (${targetLanguage}). ${bookCtx}
+Evaluate all 10 criteria: (1) semantic accuracy, (2) contextual accuracy, (3) grammar & fluency, (4) terminology/name spelling consistency (single consistent spelling per character/place like মারিয়াম/হেরাট, consistent honorifics like ছিলেন/বলতেন), (5) completeness, (6) missing or invented info, (7) names/dates/numbers/references, (8) tone & register, (9) language-pair correctness (must be in ${tgtName}), and (10) script & writing-direction correctness.
+OCR-AWARE RULE: The source comes from PDF/OCR extraction and may contain scan glitches (e.g., "Bran" instead of "Iran", "fa9ade" instead of "façade", "2. o Jalil" instead of "To Jalil"). If the initial translation already uses the contextually valid correction (e.g., "ইরানের"), KEEP it and do NOT revert to a broken OCR typo (like "ব্রানের").
+Synchronize "contextNuance" strictly with your FINAL output wording (either reviewedTranslation if changed, or initialTranslation) — never mention phrases not present in the final translation. ${profileGuidance}`,
       userPrompt: `Source (${srcName} [${sourceLanguage}]): "${sourceText}"
 Initial Translation (${tgtName} [${targetLanguage}]): "${initialTranslation}"
-${contextInfo.formattedContext ? `Context & Glossary:\n${contextInfo.formattedContext}\n` : ''}
+${existingNuance ? `Draft Context Nuance: "${existingNuance}"\n` : ''}${contextInfo.formattedContext ? `Context & Glossary:\n${contextInfo.formattedContext}\n` : ''}
 Return valid JSON:
 - "subscores": { "meaningAccuracy": number|null, "contextualAccuracy": number|null, "grammarFluency": number|null, "terminologyConsistency": number|null, "completeness": number|null }
 - "uncertain": boolean
 - "hasGenuineError": boolean
 - "needsHumanReview": boolean
 - "reviewedTranslation": string (corrected ${tgtName} if needed, otherwise empty string)
+- "contextNuance": string (concise 1-line note in ${tgtName} matching the FINAL translation, or empty string)
 - "correctionType": "none" | "error" | "style"
 - "notes": array of concise notes explaining findings.`,
       responseSchema: {
@@ -130,6 +134,7 @@ Return valid JSON:
           hasGenuineError: { type: 'BOOLEAN' },
           needsHumanReview: { type: 'BOOLEAN' },
           reviewedTranslation: { type: 'STRING' },
+          contextNuance: { type: 'STRING' },
           correctionType: { type: 'STRING' },
           notes: { type: 'ARRAY', items: { type: 'STRING' } }
         },
@@ -163,6 +168,7 @@ Return valid JSON:
         scoreObj.incomplete ||
         !consistencyResult.consistent,
       reviewedTranslation: (data?.reviewedTranslation || '').trim(),
+      contextNuance: typeof data?.contextNuance === 'string' ? data.contextNuance.trim() : null,
       correctionType: data?.correctionType || (data?.hasGenuineError ? 'error' : 'none'),
       notes: allNotes,
       latencyMs

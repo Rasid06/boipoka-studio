@@ -6,6 +6,7 @@
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { normalizeWordToken } from '../utils/helpers.js';
+import { sanitizeExtractedText } from './textExtractor.js';
 
 const WORD_CHAR_RE = /[\p{L}\p{M}'-]/u;
 const CJK_CHAR_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\u31F0-\u31FF]/;
@@ -52,9 +53,14 @@ export function extractWordAroundOffset(text, rawOffset = 0, langHint = null) {
 
   let start = offset;
   let end = start;
-  if (!WORD_CHAR_RE.test(str[start]) && start > 0 && WORD_CHAR_RE.test(str[start - 1])) {
-    start -= 1;
-    end = start;
+  if (!WORD_CHAR_RE.test(str[start])) {
+    if (start > 0 && WORD_CHAR_RE.test(str[start - 1])) {
+      start -= 1;
+      end = start;
+    } else if (start + 1 < str.length && WORD_CHAR_RE.test(str[start + 1])) {
+      start += 1;
+      end = start;
+    }
   }
   if (!WORD_CHAR_RE.test(str[start])) return null;
 
@@ -89,7 +95,11 @@ export class SelectionManager {
 
       const textLayer = pageWrapper.querySelector('.textLayer') || pageWrapper.querySelector('.ocrTextOverlay');
       if (!textLayer) return '';
-      const fullText = (textLayer.innerText || textLayer.textContent || '').replace(/\s+/g, ' ').trim();
+      const spans = textLayer.querySelectorAll('span');
+      const rawLayerText = spans.length > 0
+        ? Array.from(spans).map((s) => s.textContent || '').join(' ')
+        : (textLayer.innerText || textLayer.textContent || '');
+      const fullText = sanitizeExtractedText(rawLayerText).replace(/\s+/g, ' ').trim();
       const selected = selection.toString().trim();
       if (!fullText || !selected) return '';
 
@@ -173,7 +183,11 @@ export class SelectionManager {
     let contextSentence = '';
     try {
       const textLayer = parentEl.closest('.textLayer') || parentEl.closest('.ocrTextOverlay');
-      const fullText = (textLayer?.innerText || textLayer?.textContent || '').replace(/\s+/g, ' ').trim();
+      const spans = textLayer?.querySelectorAll('span');
+      const rawLayerText = spans && spans.length > 0
+        ? Array.from(spans).map((s) => s.textContent || '').join(' ')
+        : (textLayer?.innerText || textLayer?.textContent || '');
+      const fullText = sanitizeExtractedText(rawLayerText).replace(/\s+/g, ' ').trim();
       const idx = fullText.toLowerCase().indexOf(word.toLowerCase());
       if (idx !== -1) {
         let s = idx;
@@ -232,8 +246,9 @@ export class SelectionManager {
       this.lastSignature = sig;
       this.lastTimestamp = now;
 
-      const contextSentence = this.extractSurroundingContext(selection);
-      eventBus.emit('selection:text', { text: selectedText, contextSentence, rect });
+      const contextSentence = sanitizeExtractedText(this.extractSurroundingContext(selection));
+      const cleanSelected = sanitizeExtractedText(selectedText) || selectedText;
+      eventBus.emit('selection:text', { text: cleanSelected, contextSentence, rect });
     }, delay);
   }
 }

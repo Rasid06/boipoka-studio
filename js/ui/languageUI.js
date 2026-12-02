@@ -28,6 +28,8 @@ export class LanguageUI {
     this.els = {
       langSummaryPillBtn: document.getElementById('langSummaryPillBtn'),
       langSummaryPillText: document.getElementById('langSummaryPillText'),
+      mobileLangTriggerBtn: document.getElementById('mobileLangTriggerBtn'),
+      mobileLangSummaryText: document.getElementById('mobileLangSummaryText'),
       langSummaryDot: document.getElementById('langSummaryDot'),
       langPortalPopover: document.getElementById('langPortalPopover'),
       closeLangPortalBtn: document.getElementById('closeLangPortalBtn'),
@@ -147,22 +149,26 @@ export class LanguageUI {
     const tgtShort = tgtEntry?.nativeName && tgtCode === 'BN'
       ? `BN (${tgtEntry.nativeName})`
       : `${tgtCode} (${tgtEntry?.englishName?.split('/')[0]?.trim() || tgtCode})`;
-    this.els.langSummaryPillText.textContent = `${srcShort} → ${tgtShort}`;
+    const label = `${srcShort} → ${tgtShort}`;
+    this.els.langSummaryPillText.textContent = label;
+    if (this.els.mobileLangSummaryText) this.els.mobileLangSummaryText.textContent = label;
   }
 
-  openLangPortal() {
+  openLangPortal(anchorEl = null) {
     const portal = this.els.langPortalPopover;
-    const trigger = this.els.langSummaryPillBtn;
+    const trigger = anchorEl || this.els.langSummaryPillBtn;
     if (!portal || !trigger) return;
     portal.classList.remove('hidden');
-    trigger.setAttribute('aria-expanded', 'true');
+    this.els.langSummaryPillBtn?.setAttribute('aria-expanded', 'true');
 
     if (typeof window !== 'undefined') {
-      const rect = trigger.getBoundingClientRect();
+      const r = trigger.getBoundingClientRect();
       const width = portal.offsetWidth || Math.min(400, window.innerWidth - 16);
-      const centeredLeft = rect.left + rect.width / 2 - width / 2;
+      const validAnchor = r && r.width > 0;
+      const centeredLeft = validAnchor ? r.left + r.width / 2 - width / 2 : (window.innerWidth - width) / 2;
+      const top = validAnchor ? Math.min(window.innerHeight - 180, r.bottom + 8) : 60;
       const clampedLeft = Math.max(8, Math.min(window.innerWidth - width - 8, centeredLeft));
-      portal.style.top = `${Math.round(rect.bottom + 8)}px`;
+      portal.style.top = `${Math.max(56, Math.round(top))}px`;
       portal.style.left = `${Math.round(clampedLeft)}px`;
     }
   }
@@ -458,6 +464,12 @@ export class LanguageUI {
       if (isHidden) this.openLangPortal();
       else this.closeLangPortal(false);
     });
+    this.els.mobileLangTriggerBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('workspaceMenuPopover')?.classList.add('hidden');
+      document.getElementById('workspaceMenuBtn')?.setAttribute('aria-expanded', 'false');
+      this.openLangPortal(this.els.mobileLangTriggerBtn);
+    });
     this.els.closeLangPortalBtn?.addEventListener('click', () => this.closeLangPortal(true));
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', () => {
@@ -476,7 +488,8 @@ export class LanguageUI {
           this.els.langPortalPopover &&
           !this.els.langPortalPopover.classList.contains('hidden') &&
           !this.els.langPortalPopover.contains(e.target) &&
-          !this.els.langSummaryPillBtn?.contains(e.target)
+          !this.els.langSummaryPillBtn?.contains(e.target) &&
+          !this.els.mobileLangTriggerBtn?.contains(e.target)
         ) {
           this.closeLangPortal(false);
         }

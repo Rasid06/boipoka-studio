@@ -6,8 +6,10 @@ import { eventBus } from '../../js/core/eventBus.js';
 import { stateManager } from '../../js/core/stateManager.js';
 import { AiAbuseGuard } from '../../backend/middleware/abuseControl.js';
 import { sanitizePublicError } from '../../backend/routes/aiRoutes.js';
-import { createApp } from '../../backend/server.js';
+import { createApp, startServer } from '../../backend/server.js';
+import { NeuralTtsService, normalizeTtsRate } from '../../backend/services/neuralTtsService.js';
 import { buildThinkingConfig, GeminiServerService } from '../../backend/services/geminiService.js';
+import { BanglaNeuralPlayer } from '../../js/utils/banglaNeuralPlayer.js';
 
 async function withServer(overrides = {}, fn) {
   const { app, abuseGuard } = createApp({
@@ -426,9 +428,223 @@ test('ApiClient.checkHealth handles cold-start wake-up retries before resolving 
     assert.equal(calls, 3);
     assert.equal(finalStatus.available, true);
     assert.equal(finalStatus.waking, false);
-    assert.ok(statuses.some((s) => s.waking && s.message.includes('Waking up backend server')));
+    assert.ok(statuses.some((s) => s.waking && s.message.includes('Waking up AI server')));
     assert.equal(stateManager.getState().backendStatus.defaultModel, 'gemini-2.5-flash');
   } finally {
     off();
+  }
+});
+
+test('Backend root GET /health and POST /api/ai/stream SSE endpoint respond properly', async () => {
+  const mock = makeMockProvider();
+  mock.service.defaultModel = 'gemini-3.5-flash-lite';
+  mock.service.generateStream = async (_opts, onDelta) => {
+    onDelta('{"translatedText":"স্বপ্নালু ', '{"translatedText":"স্বপ্নালু ');
+    onDelta('আলো"}', '{"translatedText":"স্বপ্নালু আলো"}');
+    return {
+      provider: 'gemini',
+      text: '{"translatedText":"স্বপ্নালু আলো"}',
+      data: { translatedText: 'স্বপ্নালু আলো' },
+      model: 'gemini-3.5-flash-lite',
+      latencyMs: 18
+    };
+  };
+
+  await withServer({ providerEntry: mock }, async ({ baseUrl }) => {
+    const rootHealth = await fetch(`${baseUrl}/health`);
+    assert.equal(rootHealth.status, 200);
+    const rootData = await rootHealth.json();
+    assert.equal(rootData.ok, true);
+    assert.equal(rootData.version, '10.0.0');
+
+    const streamRes = await fetch(`${baseUrl}/api/ai/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userPrompt: 'Translate "dreamlike light"',
+        model: 'gemini-3.5-flash-lite',
+        thinkingSpeed: 'fast'
+      })
+    });
+    assert.equal(streamRes.status, 200);
+    assert.ok((streamRes.headers.get('content-type') || '').includes('text/event-stream'));
+    const bodyText = await streamRes.text();
+    assert.ok(bodyText.includes('"delta":'));
+    assert.ok(bodyText.includes('"done":true'));
+    assert.ok(bodyText.includes('স্বপ্নালু আলো'));
+  });
+});
+
+test('Neural TTS POST /api/tts validates input, clamps rate, serves SHA-256 LRU cache hits, and handles offline 503', async () => {
+  assert.equal(normalizeTtsRate(0.94), '-6%');
+  assert.equal(normalizeTtsRate('-99%'), '-25%');
+  assert.equal(normalizeTtsRate('+99%'), '+40%');
+
+  let synthCalls = 0;
+  let forceOffline = false;
+  const ttsSvc = new NeuralTtsService({
+    maxCacheEntries: 3,
+    synthesizeImpl: async ({ text, voice, rate }) => {
+      if (forceOffline) {
+        const err = new Error('Socket ECONNREFUSED');
+        err.httpStatus = 503;
+        err.code = 'TTS_OFFLINE_OR_UNREACHABLE';
+        throw err;
+      }
+      synthCalls += 1;
+      return Buffer.from(`MP3:${voice}:${rate}:${text}`, 'utf8');
+    }
+  });
+
+  await withServer({ neuralTtsService: ttsSvc }, async ({ baseUrl }) => {
+    const voicesRes = await fetch(`${baseUrl}/api/tts/voices`);
+    assert.equal(voicesRes.status, 200);
+    const voicesJson = await voicesRes.json();
+    assert.equal(voicesJson.defaultVoice, 'bn-BD-NabanitaNeural');
+    assert.equal(voicesJson.voices.length, 4);
+
+    // Bad voice returns 400
+    const badRes = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'হ্যালো', voice: 'unknown-voice' })
+    });
+    assert.equal(badRes.status, 400);
+
+    // First request -> cache MISS (returns MP3 bytes)
+    const first = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'বইপোকা স্টুডিওতে আপনাকে স্বাগতম।', voice: 'bn-BD-NabanitaNeural', rate: '-6%' })
+    });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(first.headers.get('x-tts-cache'), 'MISS');
+    assert.equal(synthCalls, 1);
+
+    // Identical replay -> cache HIT with zero extra synthesis calls
+    const replay = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'বইপোকা স্টুডিওতে আপনাকে স্বাগতম।', voice: 'bn-BD-NabanitaNeural', rate: '-6%' })
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.headers.get('x-tts-cache'), 'HIT');
+    assert.equal(synthCalls, 1);
+
+    // Offline upstream -> clean 503 JSON
+    forceOffline = true;
+    const offline = await fetch(`${baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'অফলাইন পরীক্ষা।', voice: 'bn-BD-PradeepNeural', rate: '+0%' })
+    });
+    assert.equal(offline.status, 503);
+    const errBody = await offline.json();
+    assert.equal(errBody.code, 'TTS_OFFLINE_OR_UNREACHABLE');
+  });
+});
+
+test('BanglaNeuralPlayer pre-fetches next chunk, revokes blob URLs & aborts on stop, and triggers fallback on 503', async () => {
+  const fetchedChunks = [];
+  const abortedSignals = [];
+  const revokedUrls = [];
+  let failRequests = false;
+  let urlCounter = 0;
+
+  const fakeAudios = [];
+  const player = new BanglaNeuralPlayer({
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      fetchedChunks.push(body.text);
+      init.signal?.addEventListener('abort', () => abortedSignals.push(body.text));
+      if (failRequests) {
+        return new Response(JSON.stringify({ ok: false }), { status: 503 });
+      }
+      return new Response(new Uint8Array([0x49, 0x44, 0x33, 0x03]), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' }
+      });
+    },
+    createUrlFn: () => `blob:mock-${++urlCounter}`,
+    revokeUrlFn: (u) => revokedUrls.push(u),
+    createAudioFn: (src) => {
+      const a = {
+        src,
+        onended: null,
+        onerror: null,
+        pause() {},
+        play() {
+          return Promise.resolve();
+        }
+      };
+      fakeAudios.push(a);
+      return a;
+    }
+  });
+
+  // Two distinct >140 char sentences so 2 chunks are created -> chunk 0 starts & chunk 1 immediately prefetches
+  const longText =
+    'প্রথম দীর্ঘ বাংলা অনুচ্ছেদটিতে গল্পের চরিত্রেরা ভোরের কুয়াশা ভেদ করে নদীর ঘাটের দিকে ধীরে ধীরে এগিয়ে যেতে থাকে এবং চারদিকে তখন নিস্তব্ধতা বিরাজ করছিল। ' +
+    'দ্বিতীয় দীর্ঘ বাংলা অনুচ্ছেদটিতে সূর্যোদয়ের লাল আভা জলের বুকে ছড়িয়ে পড়ে এবং দূরের গ্রাম থেকে ভেসে আসে বাঁশির সুর যা সবার মন ছুঁয়ে যায়।';
+
+  await player.play(longText, { id: 'test-player' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchedChunks.length, 2, 'Chunk 1 must be pre-fetched as soon as chunk 0 begins playing');
+
+  player.stop();
+  assert.ok(revokedUrls.includes('blob:mock-1'), 'stop() must revoke active object URL');
+  assert.ok(revokedUrls.includes('blob:mock-2'), 'stop() must revoke unused prefetched object URL');
+
+  // Offline 503 triggers graceful fallback
+  failRequests = true;
+  let fallbackTriggered = false;
+  const toasts = [];
+  const offToast = eventBus.on('toast', (t) => toasts.push(typeof t === 'string' ? t : t?.message));
+  try {
+    await player.play('অফলাইন পরীক্ষা শুরু।', { id: 'test-offline' }, () => {
+      fallbackTriggered = true;
+      return true;
+    });
+    assert.equal(fallbackTriggered, true);
+    assert.ok(toasts.some((m) => m.includes('Neural voice offline')));
+  } finally {
+    offToast();
+  }
+});
+
+test('startServer handles EADDRINUSE gracefully and identifies active BoiPoka Studio server', async () => {
+  const { app } = createApp({
+    sessionSecret: 'test-session-secret-0123456789abcdef',
+    providerEntry: makeMockProvider()
+  });
+  const blocker = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const occupiedPort = blocker.address().port;
+
+  try {
+    const errors = [];
+    const result = await new Promise((resolve) => {
+      startServer({
+        port: occupiedPort,
+        sessionSecret: 'test-session-secret-0123456789abcdef',
+        providerEntry: makeMockProvider(),
+        registerSignalHandlers: false,
+        logger: {
+          log() {},
+          warn() {},
+          error: (msg) => errors.push(String(msg))
+        },
+        onPortInUse: (err, existing) => resolve({ err, existing })
+      });
+    });
+
+    assert.equal(result.err.code, 'EADDRINUSE');
+    assert.equal(result.existing?.ok, true);
+    assert.equal(result.existing?.version, '10.0.0');
+    assert.ok(errors.some((m) => m.includes(`Port ${occupiedPort} is already in use`) && m.includes('10.0.0')));
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
   }
 });

@@ -13,10 +13,11 @@ import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { getLanguageDisplayName, isSameSourceAndTarget, resolveCanonicalSelectionTag } from '../language/languageConfig.js';
 import { detectLanguageWithFallback } from '../language/languageDetector.js';
-import { textExtractor } from '../pdf/textExtractor.js';
+import { sanitizeExtractedText, textExtractor } from '../pdf/textExtractor.js';
 import { consistencyChecker } from '../quality/consistencyChecker.js';
 import { glossaryManager } from '../quality/glossaryManager.js';
 import { qualityController } from '../quality/qualityController.js';
+import { database } from '../storage/database.js';
 import { isSingleWordSelection, normalizeWordToken } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
 import { chunkTextBySentences } from './chunkManager.js';
@@ -83,8 +84,9 @@ export class TranslationManager {
 
     const hasDom = typeof document !== 'undefined';
     const tooltipEl = hasDom ? document.getElementById('floatingTooltip') : null;
+    const miniBarEl = hasDom ? document.getElementById('selectionMiniBar') : null;
     const isTooltipVisible = tooltipEl
-      ? !tooltipEl.classList.contains('hidden')
+      ? !tooltipEl.classList.contains('hidden') || Boolean(miniBarEl && !miniBarEl.classList.contains('hidden'))
       : Boolean(state.ui?.tooltipVisible);
 
     // Never pop up a dismissed tooltip or burn API quota when tooltip is closed
@@ -113,7 +115,7 @@ export class TranslationManager {
 
   async lookup(rawText, options = {}) {
     const state = stateManager.getState();
-    const cleaned = String(rawText || '').trim().replace(/\s+/g, ' ');
+    const cleaned = sanitizeExtractedText(String(rawText || '').trim().replace(/\s+/g, ' '));
     if (!cleaned) return null;
 
     const ctrl = requestManager.replaceController('lookup');
@@ -122,7 +124,8 @@ export class TranslationManager {
 
     const isWord = isSingleWordSelection(cleaned);
     const lookupText = isWord ? normalizeWordToken(cleaned) : cleaned;
-    const contextSentence = String(options.contextSentence || '').slice(0, 280);
+    const contextSentence = sanitizeExtractedText(String(options.contextSentence || '')).slice(0, 280);
+    const lookupId = `lkp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const forceMode = options.forceMode || state.translationMode;
     const simplify = Boolean(options.simplify);
     const forceSameLanguage = Boolean(options.forceSameLanguage);
@@ -147,6 +150,7 @@ export class TranslationManager {
     // Same-language short-circuit
     if (!forceSameLanguage && isSameSourceAndTarget(effectiveSourceLang, targetLanguage)) {
       const sameLangResult = {
+        id: lookupId,
         english: lookupText,
         sourceText: lookupText,
         bangla: lookupText,
@@ -284,6 +288,7 @@ export class TranslationManager {
               });
 
               return {
+                id: lookupId,
                 english: lookupText,
                 sourceText: lookupText,
                 bangla: aiRes.translatedText,
@@ -341,6 +346,7 @@ export class TranslationManager {
             });
 
             return {
+              id: lookupId,
               english: lookupText,
               sourceText: lookupText,
               bangla: aiRes.translatedText,
@@ -415,6 +421,7 @@ export class TranslationManager {
 
       if (reqSeq !== this._lookupSeq) return null;
 
+      if (!result.id) result.id = lookupId;
       await translationCache.setTranslation(cacheKey, result);
       state.currentLookup = result;
       state.history = [
@@ -422,12 +429,14 @@ export class TranslationManager {
         ...state.history.filter(
           (item) =>
             !(
-              item.english.toLowerCase() === result.english.toLowerCase() &&
-              item.sourceLanguage === result.sourceLanguage &&
-              item.targetLanguage === result.targetLanguage
+              item.id === result.id ||
+              (item.english.toLowerCase() === result.english.toLowerCase() &&
+                item.sourceLanguage === result.sourceLanguage &&
+                item.targetLanguage === result.targetLanguage)
             )
         )
-      ].slice(0, 20);
+      ].slice(0, 25);
+      database.saveHistory(state.history).catch(() => {});
 
       eventBus.emit('lookup:result', { result, showTooltip: Boolean(rect) });
 
@@ -441,19 +450,63 @@ export class TranslationManager {
           if (!result.example && dictMeta.example) { result.example = dictMeta.example; changed = true; }
           if (changed) {
             await translationCache.setTranslation(cacheKey, result);
-            if (state.currentLookup?.english === result.english && state.currentLookup?.targetLanguage === result.targetLanguage) {
+            if (state.currentLookup?.id === result.id) {
               eventBus.emit('lookup:result', { result, showTooltip: Boolean(rect) });
             }
           }
         });
       }
 
+      const syncUpdatedLookup = async (updated) => {
+        if (!updated) return;
+        await translationCache.setTranslation(cacheKey, updated);
+
+        // Single source of truth: update matching entry in Recent Lookups by ID (or key fallback)
+        let historyChanged = false;
+        state.history = state.history.map((item) => {
+          const sameId = updated.id && item.id === updated.id;
+          const sameKey =
+            !sameId &&
+            item.english?.toLowerCase() === updated.english?.toLowerCase() &&
+            item.sourceLanguage === updated.sourceLanguage &&
+            item.targetLanguage === updated.targetLanguage;
+          if (!sameId && !sameKey) return item;
+          historyChanged = true;
+          return {
+            ...item,
+            id: updated.id || item.id,
+            bangla: updated.bangla,
+            translatedText: updated.translatedText || updated.bangla,
+            nuance: updated.nuance ?? item.nuance,
+            qcRecord: updated.qcRecord,
+            qcStatus: updated.qcStatus
+          };
+        });
+        if (historyChanged) {
+          database.saveHistory(state.history).catch(() => {});
+          eventBus.emit('history:updated', state.history);
+        }
+
+        // Also update Saved wordbook item if this lookup was already saved
+        const savedMatch = state.savedWords.find(
+          (w) =>
+            (updated.id && w.lookupId === updated.id) ||
+            (String(w.english || '').trim().toLowerCase() === String(updated.english || '').trim().toLowerCase() &&
+              canonicalizeLanguageTag(w.targetLanguage || 'bn') === canonicalizeLanguageTag(updated.targetLanguage || 'bn'))
+        );
+        if (savedMatch) {
+          savedMatch.bangla = updated.bangla;
+          savedMatch.nuance = updated.nuance ?? savedMatch.nuance;
+          savedMatch.qcStatus = updated.qcStatus;
+          database.saveWordbookEntry(savedMatch).catch(() => {});
+          eventBus.emit('saved:updated', state.savedWords);
+        }
+      };
+
       if (result.modeUsed === 'book-ai' && !isWord) {
         qualityController.reviewAsync(result, contextInfo, {
           onUpdated: async (updated) => {
-            if (reqSeq === this._lookupSeq) {
-              await translationCache.setTranslation(cacheKey, updated);
-            }
+            await syncUpdatedLookup(updated);
           }
         });
       } else if (result.modeUsed === 'book-ai' && isWord) {
@@ -467,6 +520,7 @@ export class TranslationManager {
           result.qcRecord.consistencyIssues = consistency.issues;
           result.qcRecord.reviewStatus = consistency.consistent ? 'verified' : 'human-review';
           result.qcStatus = result.qcRecord.reviewStatus;
+          await syncUpdatedLookup(result);
           eventBus.emit('quality:updated', { lookupResult: result, qcRecord: result.qcRecord });
         }
       }
@@ -553,7 +607,7 @@ export class TranslationManager {
         perfMonitor.recordCacheHit();
       } else {
         perfMonitor.recordCacheMiss();
-        const fullText = String(extracted.text || '').trim();
+        const fullText = sanitizeExtractedText(String(extracted.text || '').trim());
         const startTs = performance.now();
 
         if (action === 'translate' && isSameSourceAndTarget(pageSourceLang, targetLanguage)) {
@@ -585,7 +639,7 @@ export class TranslationManager {
               const part = chunks[idx];
               const isFirst = idx === 0;
               const resPart = await aiProvider.generateStructured({
-                systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. ${guidance}${glossNote}`,
+                systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. Silently repair obvious PDF extraction or OCR typos using surrounding narrative context (e.g., proper nouns, broken diacritics, misread letters) before translating into natural literary ${tgtName}. ${guidance}${glossNote}`,
                 userPrompt: isFirst
                   ? `Translate chunk 1 of ${chunks.length} into natural, flowing ${tgtName} paragraphs. Return JSON with "title" (heading in ${tgtName}) and "paragraphs" (string array):\n\n${part}`
                   : `Continue translating chunk ${idx + 1} of ${chunks.length} seamlessly into ${tgtName} paragraphs. Return JSON with "paragraphs" (string array):\n\n${part}`,
@@ -642,7 +696,7 @@ export class TranslationManager {
           } else {
             const singleText = chunks[0] || fullText;
             const res = await aiProvider.generateStructured({
-              systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. ${guidance}${glossNote}`,
+              systemInstruction: `You are a celebrated literary translator translating into ${tgtName} [${targetLanguage}]. Silently repair obvious PDF extraction or OCR typos using surrounding narrative context (e.g., proper nouns, broken diacritics, misread letters) before translating into natural literary ${tgtName}. ${guidance}${glossNote}`,
               userPrompt: `Translate this book page into natural, flowing ${tgtName} paragraphs. Return JSON with "title" (heading in ${tgtName}) and "paragraphs" (array of strings):\n\n${singleText}`,
               responseSchema: {
                 type: 'OBJECT',
@@ -695,7 +749,7 @@ export class TranslationManager {
             eventBus.emit('toast', `Long page (${fullText.length.toLocaleString()} chars): summarizing opening ${summarySample.length.toLocaleString()} chars.`);
           }
           const res = await aiProvider.generateStructured({
-            systemInstruction: `Create a ${isDetailed ? 'detailed' : 'concise'} single-page summary in natural ${tgtName} [${targetLanguage}].`,
+            systemInstruction: `Create a ${isDetailed ? 'detailed' : 'concise'} single-page summary in natural ${tgtName} [${targetLanguage}]. Silently repair obvious PDF extraction or OCR typos using surrounding narrative context (e.g., proper nouns, broken diacritics, misread letters) before translating into natural literary ${tgtName}.`,
             userPrompt: `Summarize this single page in ${tgtName}. Return JSON with:
 - "headline": 1-line title in ${tgtName}
 - "mood": 1-2 word tone tag in ${tgtName}

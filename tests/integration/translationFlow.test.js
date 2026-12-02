@@ -13,6 +13,7 @@ import { textExtractor } from '../../js/pdf/textExtractor.js';
 import { glossaryManager } from '../../js/quality/glossaryManager.js';
 import { IDB_STORES, indexedDBManager } from '../../js/storage/indexedDBManager.js';
 import { chunkTextBySentences } from '../../js/translation/chunkManager.js';
+import { database } from '../../js/storage/database.js';
 import { translationCache } from '../../js/translation/translationCache.js';
 import { TranslationManager } from '../../js/translation/translationManager.js';
 import { AppUI } from '../../js/ui/appUI.js';
@@ -289,4 +290,90 @@ test('mixed-script splitting, single Latin word AI avoidance, CJK Intl.Segmenter
   assert.equal(matchSpeechSynthesisVoice(voices, 'bn')?.name, 'Bengali BD');
   assert.equal(matchSpeechSynthesisVoice(voices, 'fr')?.name, 'French FR');
   assert.equal(matchSpeechSynthesisVoice(voices, 'de'), null);
+});
+
+test('integration v10: QC post-edit syncs active view, Context Nuance, Recent Lookups & Saved by ID + reading scale persistence', async () => {
+  await translationCache.clearAll();
+  const state = stateManager.getState();
+  state.sourceLanguage = 'en';
+  state.targetLanguage = 'bn';
+  state.translationMode = 'book-ai';
+  state.enableAsyncQc = true;
+  state.history = [];
+  state.savedWords = [];
+  state.documentId = 'doc_v10_sync';
+
+  const origGenerate = aiProvider.generateStructured.bind(aiProvider);
+  let qcCalled = false;
+  aiProvider.generateStructured = async (opts) => {
+    // Validator prompt expects hasGenuineError + reviewedTranslation + contextNuance
+    if (opts.systemInstruction.includes('Quality Control')) {
+      qcCalled = true;
+      return {
+        data: {
+          hasGenuineError: true,
+          needsHumanReview: false,
+          uncertain: false,
+          reviewedTranslation: 'স্বপ্নালু আলোর মাঝে নানা ছিলেন শান্ত।',
+          contextNuance: 'এখানে "স্বপ্নালু আলো" স্মৃতিকাতর আবহ বোঝায় এবং সম্মানসূচক "ছিলেন" ব্যবহৃত হয়েছে।',
+          correctionType: 'error',
+          notes: ['Refined "বিষণ্ণ আলো" to "স্বপ্নালু আলো" and fixed honorific register.'],
+          subscores: {
+            meaningAccuracy: 96,
+            contextualAccuracy: 96,
+            grammarFluency: 96,
+            terminologyConsistency: 96,
+            completeness: 96
+          }
+        },
+        model: 'gemini-3.5-flash-lite',
+        latencyMs: 15
+      };
+    }
+    return {
+      data: {
+        translatedText: 'বিষণ্ণ অথচ দূরন্ত আলোর মাঝে নানা ছিল শান্ত।',
+        nuanceNote: 'এখানে "বিষণ্ণ আলো" বলতে ম্লান আলো বোঝানো হয়েছে।'
+      },
+      model: 'gemini-3.5-flash-lite',
+      latencyMs: 12
+    };
+  };
+
+  try {
+    const tm = new TranslationManager();
+    const first = await tm.lookup('Jali l’ s fa9ade stood bathed in wistful light beside Grandfather.');
+    assert.ok(first.id);
+    // Sanitized text stored cleanly
+    assert.ok(first.english.includes("Jalil's"));
+    assert.ok(first.english.includes('façade'));
+
+    // Save draft item to wordbook immediately (like user clicking Save before QC completes)
+    const ui = new AppUI();
+    ui.els = {};
+    await ui.saveWordToWordbook(first);
+
+    // Wait briefly for fire-and-forget reviewAsync QC pass to complete
+    const deadline = Date.now() + 1500;
+    while (!qcCalled && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await new Promise((r) => setTimeout(r, 40));
+
+    assert.equal(qcCalled, true);
+    assert.equal(state.currentLookup.bangla, 'স্বপ্নালু আলোর মাঝে নানা ছিলেন শান্ত।');
+    assert.equal(state.currentLookup.nuance, 'এখানে "স্বপ্নালু আলো" স্মৃতিকাতর আবহ বোঝায় এবং সম্মানসূচক "ছিলেন" ব্যবহৃত হয়েছে।');
+    assert.equal(state.history[0].id, first.id);
+    assert.equal(state.history[0].bangla, 'স্বপ্নালু আলোর মাঝে নানা ছিলেন শান্ত।');
+    assert.equal(state.history[0].nuance, state.currentLookup.nuance);
+    assert.equal(state.savedWords[0].bangla, 'স্বপ্নালু আলোর মাঝে নানা ছিলেন শান্ত।');
+
+    // Reading progress persists both pageNum and zoom scale per documentId
+    await database.saveReadingProgress('doc_v10_sync', 7, 'Sample_V10.pdf', 1.45);
+    const rec = await database.getReadingProgressRecord('doc_v10_sync');
+    assert.equal(rec.pageNum, 7);
+    assert.equal(rec.scale, 1.45);
+  } finally {
+    aiProvider.generateStructured = origGenerate;
+  }
 });

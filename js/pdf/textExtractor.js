@@ -9,6 +9,71 @@ import { ocrCache } from '../ocr/ocrCache.js';
 import { resolveOcrModel } from '../ocr/ocrCapabilityMatrix.js';
 import { perfMonitor } from '../utils/performance.js';
 
+/**
+ * Deterministic Pre-Translation Text Sanitizer (`cleanExtractedText`):
+ * Strips invisible zero-width chars, normalizes smart quotes & italic span boundaries,
+ * repairs PDF/OCR ligature glitches, broken apostrophe/punctuation spacing,
+ * stray line-break hyphens, and collapsed whitespace before lookup or AI prompts.
+ */
+export function sanitizeExtractedText(rawText) {
+  let text = String(rawText || '');
+  if (!text) return '';
+
+  // 1. Strip zero-width characters & soft hyphens; normalize NBSP & smart quotes
+  text = text
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'");
+
+  // 2. Expand common Unicode PDF ligatures
+  text = text
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
+    .replace(/\uFB06/g, 'st');
+
+  // 3. Separate adjacent italic/markdown tokens glued to plain words (e.g., "the*kolba,*" -> "the kolba,")
+  text = text
+    .replace(/(\p{L})\*([^\s*]+)\*/gu, '$1 $2')
+    .replace(/\*([^\s*]+)\*/g, '$1');
+
+  // 4. Fix common PDF/OCR cedilla & diacritic encoding glitches (e.g., fa9ade -> façade)
+  text = text
+    .replace(/\bfa9ade\b/gi, (m) => (m[0] === 'F' ? 'Façade' : 'façade'))
+    .replace(/\bfa[¸,]ade\b/gi, (m) => (m[0] === 'F' ? 'Façade' : 'façade'))
+    .replace(/\bna9ve\b/gi, (m) => (m[0] === 'N' ? 'Naïve' : 'naïve'));
+
+  // 5. Rejoin hyphenated word breaks across line endings
+  text = text.replace(/(\p{L}{2,})-\s*\n\s*(\p{Ll}{2,})/gu, '$1$2');
+
+  // 6. Repair broken apostrophe spacing inside/around words:
+  // e.g. "Jali l' s" -> "Jalil's", "kolba 's" -> "kolba's", "didn ' t" -> "didn't"
+  text = text
+    .replace(/\b([A-Za-z]{2,})[ \t]+([bcdfghjklmnpqrstvwxyz])[ \t]*[''][ \t]*(s|t|d|m|re|ve|ll)\b/gi, "$1$2'$3")
+    .replace(/\b([A-Za-z]{2,})[ \t]*[''][ \t]+(s|t|d|m|re|ve|ll)\b/gi, "$1'$2")
+    .replace(/\b([A-Za-z]{2,})[ \t]+[''](s|t|d|m|re|ve|ll)\b/gi, "$1'$2")
+    .replace(/([A-Za-z])'([a-z]{1,2})\b/g, "$1'$2");
+
+  // 7. Remove stray whitespace immediately before punctuation (e.g., "Didi ?" -> "Didi?")
+  text = text
+    .replace(/(\S)[ \t]+([?!,;:])/g, '$1$2')
+    .replace(/(\p{L})[ \t]+\.(?=\s|$|["')\]]+)/gu, '$1.');
+
+  // 8. Collapse redundant horizontal whitespace while keeping paragraph newlines clean
+  text = text
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return text;
+}
+
+export const cleanExtractedText = sanitizeExtractedText;
+
 export function evaluateTextUsability(text) {
   const cleaned = String(text || '').trim();
   if (!cleaned) {
@@ -49,11 +114,7 @@ export function reconstructTextOrder(items = []) {
     if (item.hasEOL) parts.push('\n');
   }
 
-  return parts
-    .join('')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return sanitizeExtractedText(parts.join(''));
 }
 
 export class TextExtractor {
@@ -70,15 +131,17 @@ export class TextExtractor {
   }
 
   setOcrResult(pageNum, ocrRecord, precomputedDetection = null) {
-    if (!ocrRecord?.text || !evaluateTextUsability(ocrRecord.text).isUsable) return null;
-    const detection = precomputedDetection || detectTextLanguage(ocrRecord.text, { level: 'page' });
+    const cleanText = sanitizeExtractedText(ocrRecord?.text || '');
+    if (!cleanText || !evaluateTextUsability(cleanText).isUsable) return null;
+    const detection = precomputedDetection || detectTextLanguage(cleanText, { level: 'page' });
+    const cleanRecord = { ...ocrRecord, text: cleanText };
     const merged = {
       pageNum,
-      text: ocrRecord.text,
+      text: cleanText,
       isUsable: true,
       needsOcr: false,
       source: 'ocr-cache',
-      ocrMetadata: ocrRecord,
+      ocrMetadata: cleanRecord,
       detection
     };
     this.pageTextCache.set(pageNum, merged);

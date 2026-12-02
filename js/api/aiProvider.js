@@ -101,6 +101,58 @@ export class AiProvider {
     };
   }
 
+  async generateStructuredStream(
+    {
+      systemInstruction = '',
+      userPrompt = '',
+      responseSchema = null,
+      temperature = 0.25,
+      thinkingSpeed = null,
+      model = null,
+      signal = null
+    },
+    onChunk = null
+  ) {
+    // Allow subclasses or test doubles overriding generateStructured to work seamlessly
+    if (this.generateStructured !== AiProvider.prototype.generateStructured) {
+      return this.generateStructured({
+        systemInstruction,
+        userPrompt,
+        responseSchema,
+        temperature,
+        thinkingSpeed,
+        model,
+        signal
+      });
+    }
+
+    const state = stateManager.getState();
+    const targetModel = normalizeModelId(model || this.getActiveModel());
+    const speed = thinkingSpeed || state.thinkingSpeed || 'fast';
+
+    const payload = {
+      model: targetModel,
+      thinkingSpeed: speed,
+      systemInstruction,
+      userPrompt,
+      responseSchema,
+      temperature
+    };
+
+    const res =
+      typeof apiClient.streamGenerate === 'function'
+        ? await apiClient.streamGenerate(payload, onChunk, signal)
+        : await apiClient.generate(payload, signal);
+
+    return {
+      data: res.data ?? null,
+      text: res.text ?? '',
+      model: res.model || targetModel,
+      provider: res.provider || state.backendStatus?.provider || 'gemini',
+      latencyMs: res.latencyMs || 0
+    };
+  }
+
   /**
    * Multilingual AI language detection fallback supporting all 24 canonical BCP 47 tags.
    */

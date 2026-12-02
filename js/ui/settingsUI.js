@@ -10,7 +10,13 @@ import { stateManager } from '../core/stateManager.js';
 import { settingsManager } from '../storage/settingsManager.js';
 import { translationCache } from '../translation/translationCache.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
-import { escapeHtml, normalizeModelId } from '../utils/helpers.js';
+import {
+  DEFAULT_BANGLA_NEURAL_VOICE,
+  DEFAULT_STORYTELLING_SPEED,
+  NEURAL_BANGLA_VOICES,
+  VOICE_PREF_STORAGE_KEY
+} from '../utils/banglaNeuralPlayer.js';
+import { escapeHtml, normalizeModelId, safeStorageSet } from '../utils/helpers.js';
 
 export class SettingsUI {
   init() {
@@ -24,6 +30,8 @@ export class SettingsUI {
       apiStatusDot: document.getElementById('apiStatusDot'),
       desktopApiStatusDot: document.getElementById('desktopApiStatusDot'),
       backendBanner: document.getElementById('backendConfigBanner'),
+      serverWakingBanner: document.getElementById('serverWakingBanner'),
+      serverWakingBannerText: document.getElementById('serverWakingBannerText'),
       testBackendBtn: document.getElementById('testApiKeyBtn'),
       testResultCard: document.getElementById('apiTestResultCard'),
       fetchModelsBtn: document.getElementById('fetchModelsBtn'),
@@ -64,23 +72,41 @@ export class SettingsUI {
     this.els.fetchModelsBtn?.addEventListener('click', () => this.fetchLiveModels());
     this.els.testBackendBtn?.addEventListener('click', () => this.runBackendDiagnostic());
 
+    this.els.bnVoiceSelect?.addEventListener('change', () => {
+      const state = stateManager.getState();
+      const val = this.els.bnVoiceSelect.value || DEFAULT_BANGLA_NEURAL_VOICE;
+      state.bnVoicePref = val;
+      safeStorageSet(VOICE_PREF_STORAGE_KEY, val);
+      settingsManager.save(state);
+    });
+
+    this.els.bnSpeedSelect?.addEventListener('change', () => {
+      const state = stateManager.getState();
+      state.bnSpeed = Number(this.els.bnSpeedSelect.value) || DEFAULT_STORYTELLING_SPEED;
+      settingsManager.save(state);
+    });
+
     this.els.testBnAudioBtn?.addEventListener('click', () => {
       const state = stateManager.getState();
-      state.bnVoicePref = this.els.bnVoiceSelect?.value || 'auto';
-      state.bnSpeed = Number(this.els.bnSpeedSelect?.value) || 1.0;
-      const sampleBn = 'এই বইটি আমার চোখের আলো হারিস ও ফারাহকে উৎসর্গ করা হলো।';
+      const selectedVoice = this.els.bnVoiceSelect?.value || DEFAULT_BANGLA_NEURAL_VOICE;
+      state.bnVoicePref = selectedVoice;
+      state.bnSpeed = Number(this.els.bnSpeedSelect?.value) || DEFAULT_STORYTELLING_SPEED;
+      safeStorageSet(VOICE_PREF_STORAGE_KEY, selectedVoice);
+      settingsManager.save(state);
+      const sampleBn = 'বইপোকা স্টুডিওতে আপনাকে স্বাগতম।';
       audioPlayer.toggleBangla(sampleBn, {
         id: 'settings-test',
+        voiceOverride: selectedVoice,
         rateOverride: state.bnSpeed,
         onEngineResolved: (engineName) => {
           if (this.els.bnAudioTestStatus) {
-            this.els.bnAudioTestStatus.textContent = `🔊 চালু আছে: ${engineName} (${state.bnSpeed}x)`;
+            this.els.bnAudioTestStatus.textContent = `🔊 ${engineName} (${state.bnSpeed}x)`;
             this.els.bnAudioTestStatus.classList.remove('hidden');
           }
         },
         onDone: () => {
           if (this.els.bnAudioTestStatus) {
-            this.els.bnAudioTestStatus.textContent = `✅ অডিও পরীক্ষা সম্পন্ন হয়েছে`;
+            this.els.bnAudioTestStatus.textContent = `✅ অডিও প্রিভিউ সম্পন্ন হয়েছে`;
           }
         }
       });
@@ -92,31 +118,18 @@ export class SettingsUI {
 
   populateBanglaVoiceSelect() {
     if (!this.els.bnVoiceSelect) return;
-    const voices = audioPlayer.getAvailableBanglaVoices();
-    const prevVal = stateManager.getState().bnVoicePref || 'auto';
+    const prevVal = stateManager.getState().bnVoicePref || DEFAULT_BANGLA_NEURAL_VOICE;
     this.els.bnVoiceSelect.innerHTML = '';
 
-    const autoOpt = document.createElement('option');
-    autoOpt.value = 'auto';
-    autoOpt.textContent = voices.length > 0
-      ? `Auto — Best Bengali Voice (${voices[0].name})`
-      : 'Auto — Best Bengali Voice (Cloud Fallback)';
-    this.els.bnVoiceSelect.appendChild(autoOpt);
-
-    voices.forEach((v) => {
+    NEURAL_BANGLA_VOICES.forEach((v) => {
       const opt = document.createElement('option');
-      opt.value = v.voiceURI || v.name;
-      opt.textContent = `${v.name} (${v.lang})`;
+      opt.value = v.id;
+      opt.textContent = v.id === DEFAULT_BANGLA_NEURAL_VOICE ? `${v.label} ★ Default` : v.label;
       this.els.bnVoiceSelect.appendChild(opt);
     });
 
-    const cloudOpt = document.createElement('option');
-    cloudOpt.value = 'cloud';
-    cloudOpt.textContent = 'Cloud Bangla TTS (Fallback)';
-    this.els.bnVoiceSelect.appendChild(cloudOpt);
-
     const hasPrev = Array.from(this.els.bnVoiceSelect.options).some((o) => o.value === prevVal);
-    this.els.bnVoiceSelect.value = hasPrev ? prevVal : 'auto';
+    this.els.bnVoiceSelect.value = hasPrev ? prevVal : DEFAULT_BANGLA_NEURAL_VOICE;
   }
 
   renderFetchedModels() {
@@ -168,6 +181,12 @@ export class SettingsUI {
     const state = stateManager.getState();
     const bs = state.backendStatus;
     const banner = this.els.backendBanner;
+    if (this.els.serverWakingBanner) {
+      this.els.serverWakingBanner.classList.toggle('hidden', !bs.waking);
+      if (bs.waking && this.els.serverWakingBannerText) {
+        this.els.serverWakingBannerText.textContent = bs.message || 'Waking up AI server... (free-tier cold start)';
+      }
+    }
     const dots = [this.els.apiStatusDot, this.els.desktopApiStatusDot].filter(Boolean);
     for (const dot of dots) {
       if (bs.waking) {
@@ -260,8 +279,9 @@ export class SettingsUI {
     state.literaryStyle = this.els.literaryStyleSelect?.value || 'literary';
     state.enableAsyncQc = Boolean(this.els.enableAsyncQcCheckbox?.checked);
     state.backendBaseUrl = String(this.els.backendUrlInput?.value || '/api').trim() || '/api';
-    state.bnVoicePref = this.els.bnVoiceSelect?.value || 'auto';
-    state.bnSpeed = Number(this.els.bnSpeedSelect?.value) || 1.0;
+    state.bnVoicePref = this.els.bnVoiceSelect?.value || DEFAULT_BANGLA_NEURAL_VOICE;
+    state.bnSpeed = Number(this.els.bnSpeedSelect?.value) || DEFAULT_STORYTELLING_SPEED;
+    safeStorageSet(VOICE_PREF_STORAGE_KEY, state.bnVoicePref);
     state.bnAutoPlay = Boolean(this.els.bnAutoPlayCheckbox?.checked);
 
     await settingsManager.save(state);

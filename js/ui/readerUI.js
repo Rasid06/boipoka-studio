@@ -41,8 +41,19 @@ export class ReaderUI {
       zoomInBtn: document.getElementById('zoomInBtn'),
       zoomLevelLabel: document.getElementById('zoomLevelLabel'),
       fitWidthBtn: document.getElementById('fitWidthBtn'),
+      mobileZoomPillBtn: document.getElementById('mobileZoomPillBtn'),
+      mobileZoomPillLabel: document.getElementById('mobileZoomPillLabel'),
+      mobileZoomPopover: document.getElementById('mobileZoomPopover'),
+      mobileZoomOutBtn: document.getElementById('mobileZoomOutBtn'),
+      mobileZoomInBtn: document.getElementById('mobileZoomInBtn'),
+      mobileZoomPopoverPct: document.getElementById('mobileZoomPopoverPct'),
+      mobileFitWidthBtn: document.getElementById('mobileFitWidthBtn'),
       tapWordModeBtn: document.getElementById('tapWordModeBtn'),
       subOcrPageBtn: document.getElementById('subOcrPageBtn'),
+      collapseCapsuleBtn: document.getElementById('collapseCapsuleBtn'),
+      restoreCapsuleBtn: document.getElementById('restoreCapsuleBtn'),
+      toggleAutoHideToolbarBtn: document.getElementById('toggleAutoHideToolbarBtn'),
+      autoHideToolbarBadge: document.getElementById('autoHideToolbarBadge'),
       readerViewport: document.getElementById('readerViewport'),
       dragOverlay: document.getElementById('dragOverlay'),
       emptyStateContainer: document.getElementById('emptyStateContainer'),
@@ -116,9 +127,68 @@ export class ReaderUI {
       const val = parseInt(this.els.pageNumberInput.value, 10) || 1;
       pageManager.scrollToPage(val);
     });
+    this.els.pageNumberInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = parseInt(this.els.pageNumberInput.value, 10) || 1;
+        pageManager.scrollToPage(val);
+        this.els.pageNumberInput.blur();
+      }
+    });
+    this.els.collapseCapsuleBtn?.addEventListener('click', () => {
+      this.setCapsuleCollapsed(true);
+    });
+    this.els.restoreCapsuleBtn?.addEventListener('click', () => {
+      this.setCapsuleCollapsed(false);
+    });
+    this.autoHideEnabled = false;
+    this.lastScrollTop = 0;
+    this.els.toggleAutoHideToolbarBtn?.addEventListener('click', () => {
+      this.autoHideEnabled = !this.autoHideEnabled;
+      this.els.toggleAutoHideToolbarBtn?.setAttribute('aria-checked', this.autoHideEnabled ? 'true' : 'false');
+      if (this.els.autoHideToolbarBadge) {
+        this.els.autoHideToolbarBadge.textContent = this.autoHideEnabled ? 'AUTO' : 'LOCK';
+        this.els.autoHideToolbarBadge.className = this.autoHideEnabled
+          ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono'
+          : 'px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono';
+      }
+      if (!this.autoHideEnabled) this.els.pdfSubToolbar?.classList.remove('capsule-autohidden');
+      eventBus.emit('toast', this.autoHideEnabled ? 'Toolbar auto-hide on rapid scroll ON' : 'Toolbar locked visible');
+    });
     this.els.zoomOutBtn?.addEventListener('click', () => pageManager.setZoom(stateManager.getState().scale - 0.15));
     this.els.zoomInBtn?.addEventListener('click', () => pageManager.setZoom(stateManager.getState().scale + 0.15));
     this.els.fitWidthBtn?.addEventListener('click', () => pageManager.fitToWidth());
+    this.els.mobileZoomOutBtn?.addEventListener('click', () => pageManager.setZoom(stateManager.getState().scale - 0.15));
+    this.els.mobileZoomInBtn?.addEventListener('click', () => pageManager.setZoom(stateManager.getState().scale + 0.15));
+    this.els.mobileFitWidthBtn?.addEventListener('click', () => {
+      pageManager.fitToWidth();
+      this.els.mobileZoomPopover?.classList.add('hidden');
+      this.els.mobileZoomPillBtn?.setAttribute('aria-expanded', 'false');
+    });
+    this.els.mobileZoomPillBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pop = this.els.mobileZoomPopover;
+      const btn = this.els.mobileZoomPillBtn;
+      if (!pop || !btn) return;
+      const willOpen = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen && typeof window !== 'undefined') {
+        const r = btn.getBoundingClientRect();
+        const pw = pop.offsetWidth || 190;
+        const left = Math.max(8, Math.min(window.innerWidth - pw - 8, r.left + r.width / 2 - pw / 2));
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.bottom = `${Math.max(66, Math.round(window.innerHeight - r.top + 8))}px`;
+      }
+    });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', (e) => {
+        if (!this.els.mobileZoomPopover?.contains(e.target) && !this.els.mobileZoomPillBtn?.contains(e.target)) {
+          this.els.mobileZoomPopover?.classList.add('hidden');
+          this.els.mobileZoomPillBtn?.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
 
     this.els.tapWordModeBtn?.addEventListener('click', () => {
       const state = stateManager.getState();
@@ -132,8 +202,32 @@ export class ReaderUI {
       ocrManager.enqueue(state.currentPage, { includeNeighbors: true });
     });
 
-    // Scroll FPS + Ctrl Wheel Zoom
-    this.els.readerViewport?.addEventListener('scroll', () => this._trackScrollFps(), { passive: true });
+    // Scroll FPS + Auto-hide capsule option + Ctrl Wheel Zoom
+    this.els.readerViewport?.addEventListener(
+      'scroll',
+      () => {
+        this._trackScrollFps();
+        if (this.autoHideEnabled && this.els.pdfSubToolbar && !this.els.pdfSubToolbar.classList.contains('capsule-collapsed')) {
+          const cur = this.els.readerViewport.scrollTop;
+          const delta = cur - this.lastScrollTop;
+          if (delta > 28 && cur > 120) {
+            this.els.pdfSubToolbar.classList.add('capsule-autohidden');
+          } else if (delta < -10 || cur <= 40) {
+            this.els.pdfSubToolbar.classList.remove('capsule-autohidden');
+          }
+          this.lastScrollTop = cur;
+        }
+      },
+      { passive: true }
+    );
+    this.els.readerViewport?.addEventListener('mousemove', (e) => {
+      if (this.autoHideEnabled && window.innerHeight - e.clientY <= 84) {
+        this.els.pdfSubToolbar?.classList.remove('capsule-autohidden');
+      }
+    });
+    this.els.readerViewport?.addEventListener('click', () => {
+      if (this.autoHideEnabled) this.els.pdfSubToolbar?.classList.remove('capsule-autohidden');
+    });
     this.els.readerViewport?.addEventListener(
       'wheel',
       (e) => {
@@ -304,7 +398,10 @@ export class ReaderUI {
       this.els.readingProgressTrack?.classList.remove('hidden');
       if (this.els.totalPagesLabel) this.els.totalPagesLabel.textContent = totalPages;
       if (this.els.pageNumberInput) this.els.pageNumberInput.max = totalPages;
-      if (this.els.zoomLevelLabel) this.els.zoomLevelLabel.textContent = `${Math.round(scale * 100)}%`;
+      const pctLabel = `${Math.round(scale * 100)}%`;
+      if (this.els.zoomLevelLabel) this.els.zoomLevelLabel.textContent = pctLabel;
+      if (this.els.mobileZoomPillLabel) this.els.mobileZoomPillLabel.textContent = pctLabel;
+      if (this.els.mobileZoomPopoverPct) this.els.mobileZoomPopoverPct.textContent = pctLabel;
     });
 
     eventBus.on('pdf:visiblePageChanged', (pageNum) => {
@@ -317,15 +414,18 @@ export class ReaderUI {
       if (this.els.nextPageBtn) this.els.nextPageBtn.disabled = pageNum >= totalPages;
       if (this.els.pageNumberInput) this.els.pageNumberInput.value = pageNum;
       if (this.els.readingProgressBar && totalPages > 0) {
-        const ratio = Math.min(1, Math.max(0, pageNum / totalPages));
+        const pct = Math.min(100, Math.max(0, (pageNum / totalPages) * 100));
         requestAnimationFrame(() => {
-          this.els.readingProgressBar.style.transform = `scaleX(${ratio})`;
+          this.els.readingProgressBar.style.width = `${pct.toFixed(2)}%`;
         });
       }
     });
 
     eventBus.on('zoom:changed', (scale) => {
-      if (this.els.zoomLevelLabel) this.els.zoomLevelLabel.textContent = `${Math.round(scale * 100)}%`;
+      const pctLabel = `${Math.round(scale * 100)}%`;
+      if (this.els.zoomLevelLabel) this.els.zoomLevelLabel.textContent = pctLabel;
+      if (this.els.mobileZoomPillLabel) this.els.mobileZoomPillLabel.textContent = pctLabel;
+      if (this.els.mobileZoomPopoverPct) this.els.mobileZoomPopoverPct.textContent = pctLabel;
     });
 
     eventBus.on('selection:text', ({ text, contextSentence, rect }) => {
@@ -334,6 +434,25 @@ export class ReaderUI {
     });
 
     eventBus.on('selection:cleared', () => this.hideMobilePill());
+    eventBus.on('ocr:status', ({ visible, paused }) => {
+      this.applyOcrButtonActiveState(Boolean(visible && !paused));
+    });
+  }
+
+  setCapsuleCollapsed(collapsed) {
+    if (!this.els.pdfSubToolbar || !this.els.restoreCapsuleBtn) return;
+    this.els.pdfSubToolbar.classList.toggle('capsule-collapsed', collapsed);
+    this.els.pdfSubToolbar.classList.remove('capsule-autohidden');
+    this.els.restoreCapsuleBtn.classList.toggle('hidden', !collapsed);
+  }
+
+  applyOcrButtonActiveState(running) {
+    const btn = this.els.subOcrPageBtn;
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', running ? 'true' : 'false');
+    btn.className = running
+      ? 'inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2.5 py-1 rounded-full bg-violet-500/25 text-violet-100 border border-violet-400/55 shadow-[0_0_10px_rgba(139,92,246,0.35)] text-[10px] sm:text-[11px] font-semibold transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed'
+      : 'inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-violet-300 text-[10px] sm:text-[11px] font-medium transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed';
   }
 
   hideMobilePill() {
@@ -344,9 +463,10 @@ export class ReaderUI {
   applyTapWordModeUI() {
     const active = stateManager.getState().tapWordMode;
     if (!this.els.tapWordModeBtn) return;
+    this.els.tapWordModeBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
     this.els.tapWordModeBtn.className = active
-      ? 'inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition whitespace-nowrap'
-      : 'inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-200 text-[11px] font-medium transition whitespace-nowrap';
+      ? 'inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2.5 py-1 rounded-full bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-[10px] sm:text-[11px] font-semibold shadow-[0_0_12px_rgba(16,185,129,0.45)] transition whitespace-nowrap'
+      : 'inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-400 hover:text-zinc-200 text-[10px] sm:text-[11px] font-medium transition whitespace-nowrap';
   }
 
   _showTapRipple(x, y) {

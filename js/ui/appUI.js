@@ -87,10 +87,12 @@ import { stateManager } from '../core/stateManager.js';
 import { ocrManager } from '../ocr/ocrManager.js';
 import { pageManager } from '../pdf/pageManager.js';
 import { pdfRenderer } from '../pdf/pdfRenderer.js';
-import { textExtractor } from '../pdf/textExtractor.js';
+import { cleanExtractedText, textExtractor } from '../pdf/textExtractor.js';
+import { qualityController } from '../quality/qualityController.js';
 import { database } from '../storage/database.js';
 import { settingsManager } from '../storage/settingsManager.js';
 import { translationCache } from '../translation/translationCache.js';
+import { translationManager } from '../translation/translationManager.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
 import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
@@ -103,6 +105,7 @@ import { translationUI } from './translationUI.js';
 export class AppUI {
   init() {
     this.toastTimer = null;
+    this.toastRetryHandler = null;
     this.savedSearchTimer = null;
 
     this.els = {
@@ -110,8 +113,11 @@ export class AppUI {
       openPdfMenu: document.getElementById('openPdfMenu'),
       workspaceMenuBtn: document.getElementById('workspaceMenuBtn'),
       desktopWorkspaceMenuBtn: document.getElementById('desktopWorkspaceMenuBtn'),
+      headerBookmarksBtn: document.getElementById('headerBookmarksBtn'),
       mobileStudioBtn: document.getElementById('mobileStudioBtn'),
       workspaceMenuPopover: document.getElementById('workspaceMenuPopover'),
+      bottomOverflowBtn: document.getElementById('bottomOverflowBtn'),
+      bottomOverflowMenu: document.getElementById('bottomOverflowMenu'),
       sidebarResizer: document.getElementById('sidebarResizer'),
       dividerCollapseBtn: document.getElementById('dividerCollapseBtn'),
 
@@ -121,12 +127,20 @@ export class AppUI {
       closeSidebarMobileBtn: document.getElementById('closeSidebarMobileBtn'),
       vocabSidebar: document.getElementById('vocabSidebar'),
       savedCountBadge: document.getElementById('savedCountBadge'),
+      menuSavedCountBadge: document.getElementById('menuSavedCountBadge'),
+      darkPhotoModeBtn: document.getElementById('darkPhotoModeBtn'),
+      darkPhotoModeBadge: document.getElementById('darkPhotoModeBadge'),
       tabSavedCount: document.getElementById('tabSavedCount'),
+      tabCardsCount: document.getElementById('tabCardsCount'),
       savedWordsHeaderCount: document.getElementById('savedWordsHeaderCount'),
       savedSearchInput: document.getElementById('savedSearchInput'),
       savedWordsList: document.getElementById('savedWordsList'),
       copyAllWordsBtn: document.getElementById('copyAllWordsBtn'),
       exportCsvBtn: document.getElementById('exportCsvBtn'),
+      exportJsonBtn: document.getElementById('exportJsonBtn'),
+      importJsonInput: document.getElementById('importJsonInput'),
+      cardsExportJsonBtn: document.getElementById('cardsExportJsonBtn'),
+      cardsImportJsonInput: document.getElementById('cardsImportJsonInput'),
 
       // Tabs
       tabPanelLookup: document.getElementById('tabPanelLookup'),
@@ -173,12 +187,13 @@ export class AppUI {
 
       toastNotification: document.getElementById('toastNotification'),
       toastIcon: document.getElementById('toastIcon'),
-      toastMessage: document.getElementById('toastMessage')
+      toastMessage: document.getElementById('toastMessage'),
+      toastRetryBtn: document.getElementById('toastRetryBtn')
     };
 
     readerUI.init({ onHideTooltip: () => translationUI.hideTooltip() });
     translationUI.init({
-      onSaveWord: (entry) => this.saveWordToWordbook(entry),
+      onSaveWord: (entry) => this.toggleWordbookEntry(entry),
       onOpenSettings: () => settingsUI.open(),
       onSwitchTab: (tab) => this.switchSidebarTab(tab),
       onRefreshIcons: (root) => this.refreshIcons(root)
@@ -190,7 +205,7 @@ export class AppUI {
     this._bindEvents();
     this.applyTheme(stateManager.getState().theme);
     this.applyTranslationMode(stateManager.getState().translationMode);
-    this.resetFlashcardOrder();
+    this.resetFlashcardOrder(false);
     this.renderSavedWords();
     this.renderFlashcards();
     this.refreshIcons();
@@ -212,6 +227,9 @@ export class AppUI {
     if (!this.els.toastNotification || !this.els.toastMessage) return;
     const msg = typeof payload === 'string' ? payload : payload?.message || '';
     const kind = typeof payload === 'object' && payload?.type ? payload.type : type;
+    const onRetry = typeof payload === 'object' && typeof payload?.onRetry === 'function' ? payload.onRetry : null;
+    this.toastRetryHandler = onRetry;
+
     this.els.toastMessage.textContent = msg;
     if (this.els.toastIcon) {
       if (kind === 'error' || kind === 'warning') {
@@ -222,9 +240,15 @@ export class AppUI {
         this.els.toastIcon.className = 'text-emerald-400 shrink-0 font-bold';
       }
     }
+    this.els.toastRetryBtn?.classList.toggle('hidden', !onRetry);
     this.els.toastNotification.classList.remove('hidden');
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.els.toastNotification.classList.add('hidden'), 3200);
+    const duration = typeof payload === 'object' && payload?.durationMs ? payload.durationMs : onRetry ? 6500 : 3200;
+    this.toastTimer = setTimeout(() => {
+      this.toastRetryHandler = null;
+      this.els.toastRetryBtn?.classList.add('hidden');
+      this.els.toastNotification.classList.add('hidden');
+    }, duration);
   }
 
   _bindEvents() {
@@ -233,6 +257,66 @@ export class AppUI {
     eventBus.on('mode:forceBookAi', (reason) => {
       this.applyTranslationMode('book-ai');
       if (reason) this.showToast({ message: reason, type: 'warning' });
+    });
+
+    this.els.toastRetryBtn?.addEventListener('click', () => {
+      const fn = this.toastRetryHandler;
+      this.toastRetryHandler = null;
+      clearTimeout(this.toastTimer);
+      this.els.toastRetryBtn?.classList.add('hidden');
+      this.els.toastNotification?.classList.add('hidden');
+      fn?.();
+    });
+
+    eventBus.on('lookup:error', ({ error }) => {
+      const last = stateManager.getState().lastLookupRequest;
+      if (error?.retryable === false || !last?.rawText) return;
+      this.showToast({
+        message: error.userMessage || 'Translation failed',
+        type: 'error',
+        onRetry: () =>
+          translationManager.lookup(last.rawText, {
+            contextSentence: last.contextSentence,
+            forceMode: 'book-ai',
+            simplify: last.simplify,
+            rect: stateManager.getState().lastSelectionRect,
+            skipCache: true
+          })
+      });
+    });
+
+    eventBus.on('pageAi:error', ({ action, pageNum, error }) => {
+      if (error?.code === 'NO_TEXT_ON_PAGE' || error?.retryable === false) return;
+      this.showToast({
+        message: error?.userMessage || `Page ${pageNum} AI failed`,
+        type: 'error',
+        onRetry: () => translationManager.runPageAi(action, pageNum, { skipCache: true })
+      });
+    });
+
+    eventBus.on('ocr:pageError', ({ pageNum, error }) => {
+      if (error?.retryable === false) return;
+      this.showToast({
+        message: error?.userMessage || `OCR failed on Page ${pageNum}`,
+        type: 'error',
+        onRetry: () => ocrManager.enqueue(pageNum, { forceRetry: true, includeNeighbors: false })
+      });
+    });
+
+    eventBus.on('quality:error', ({ lookupResult }) => {
+      if (!lookupResult) return;
+      this.showToast({
+        message: 'QC review could not finish — draft shown.',
+        type: 'warning',
+        onRetry: () =>
+          qualityController.reviewAsync(lookupResult, {}, {
+            isManualRetry: true,
+            onUpdated: (updated) => {
+              stateManager.getState().currentLookup = updated;
+              eventBus.emit('quality:updated', { lookupResult: updated, qcRecord: updated.qcRecord });
+            }
+          })
+      });
     });
 
     this.els.modeBookAiBtn?.addEventListener('click', () => {
@@ -267,7 +351,45 @@ export class AppUI {
       this.els.workspaceMenuPopover?.classList.add('hidden');
       this.els.workspaceMenuBtn?.setAttribute('aria-expanded', 'false');
       this.els.desktopWorkspaceMenuBtn?.setAttribute('aria-expanded', 'false');
+      this.els.bottomOverflowMenu?.classList.add('hidden');
+      this.els.bottomOverflowBtn?.setAttribute('aria-expanded', 'false');
     };
+
+    this.els.bottomOverflowBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = this.els.bottomOverflowMenu;
+      const btn = this.els.bottomOverflowBtn;
+      if (!menu || !btn) return;
+      const willOpen = menu.classList.contains('hidden');
+      closeHeaderMenus();
+      menu.classList.toggle('hidden', !willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen && typeof window !== 'undefined') {
+        const r = btn.getBoundingClientRect();
+        const mw = menu.offsetWidth || 208;
+        const left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw));
+        menu.style.bottom = `${Math.max(58, Math.round(window.innerHeight - r.top + 8))}px`;
+        menu.style.left = `${Math.round(left)}px`;
+        menu.style.top = 'auto';
+      }
+    });
+
+    this.els.bottomOverflowMenu?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-overflow-action]');
+      if (!btn) return;
+      const action = btn.dataset.overflowAction;
+      closeHeaderMenus();
+      const state = stateManager.getState();
+      if (action === 'ocr') {
+        ocrManager.enqueue(state.currentPage, { includeNeighbors: true });
+      } else if (action === 'translate-page' || action === 'summarize-page') {
+        this.els.vocabSidebar?.classList.remove('hidden');
+        this.els.vocabSidebar?.classList.add('flex');
+        state.ui.sidebarOpen = true;
+        this.switchSidebarTab('pageai');
+        translationManager.runPageAi(action === 'translate-page' ? 'translate' : 'summary', state.currentPage);
+      }
+    });
 
     this.els.openPdfMenuBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -307,6 +429,10 @@ export class AppUI {
           this.els.workspaceMenuBtn?.setAttribute('aria-expanded', 'false');
           this.els.desktopWorkspaceMenuBtn?.setAttribute('aria-expanded', 'false');
         }
+        if (!this.els.bottomOverflowMenu?.contains(e.target) && !this.els.bottomOverflowBtn?.contains(e.target)) {
+          this.els.bottomOverflowMenu?.classList.add('hidden');
+          this.els.bottomOverflowBtn?.setAttribute('aria-expanded', 'false');
+        }
       });
     }
 
@@ -321,21 +447,45 @@ export class AppUI {
       }
     };
 
+    const isSidebarHidden = () => {
+      if (!this.els.vocabSidebar) return true;
+      return typeof window !== 'undefined' && window.getComputedStyle
+        ? window.getComputedStyle(this.els.vocabSidebar).display === 'none'
+        : this.els.vocabSidebar.classList.contains('hidden');
+    };
+
+    this.els.headerBookmarksBtn?.addEventListener('click', () => {
+      setSidebarVisible(true);
+      this.switchSidebarTab('saved');
+    });
+    this.els.darkPhotoModeBtn?.addEventListener('click', () => {
+      const vp = readerUI.els.readerViewport;
+      if (!vp) return;
+      const enabled = vp.classList.toggle('dark-preserve-photos');
+      this.els.darkPhotoModeBtn?.setAttribute('aria-checked', enabled ? 'true' : 'false');
+      if (this.els.darkPhotoModeBadge) {
+        this.els.darkPhotoModeBadge.textContent = enabled ? 'ON' : 'OFF';
+        this.els.darkPhotoModeBadge.className = enabled
+          ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono'
+          : 'px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono';
+      }
+      if (stateManager.getState().theme !== 'dark' && enabled) {
+        this.applyTheme('dark');
+      }
+      this.showToast(enabled ? 'Dark mode photo preservation ON' : 'Standard dark reading filter active');
+    });
     this.els.toggleSidebarBtn?.addEventListener('click', () => {
-      const isHidden = this.els.vocabSidebar.classList.contains('hidden');
-      setSidebarVisible(isHidden);
+      setSidebarVisible(isSidebarHidden());
     });
     this.els.mobileStudioBtn?.addEventListener('click', () => {
-      const isHidden = this.els.vocabSidebar.classList.contains('hidden');
-      setSidebarVisible(isHidden);
+      setSidebarVisible(isSidebarHidden());
     });
     this.els.closeSidebarMobileBtn?.addEventListener('click', () => {
       setSidebarVisible(false);
     });
     this.els.dividerCollapseBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const isHidden = this.els.vocabSidebar?.classList.contains('hidden');
-      setSidebarVisible(isHidden);
+      setSidebarVisible(isSidebarHidden());
     });
 
     // Drag-resize divider on desktop viewports (>=640px)
@@ -383,6 +533,7 @@ export class AppUI {
       const action = btn.dataset.savedAction;
       if (action === 'speak-src') audioPlayer.speak(btn.dataset.speak, btn.dataset.lang || 'en', { id: btn.dataset.audioId || 'saved-src' });
       else if (action === 'speak-tgt') audioPlayer.speak(btn.dataset.speak, btn.dataset.lang || 'bn', { id: btn.dataset.bnAudioId || 'saved-tgt' });
+      else if (action === 'practice-card') this.practiceSavedCard(btn.dataset.cardId);
       else if (action === 'delete') this.deleteSavedWord(btn.dataset.deleteId);
     });
     this.els.copyAllWordsBtn?.addEventListener('click', () => {
@@ -392,6 +543,15 @@ export class AppUI {
       this.showToast('Copied all saved words');
     });
     this.els.exportCsvBtn?.addEventListener('click', () => this.exportWordbookCsv());
+    this.els.exportJsonBtn?.addEventListener('click', () => this.exportWordbookJson());
+    this.els.cardsExportJsonBtn?.addEventListener('click', () => this.exportWordbookJson());
+    const onImportJson = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) await this.importWordbookJsonFile(file);
+    };
+    this.els.importJsonInput?.addEventListener('change', onImportJson);
+    this.els.cardsImportJsonInput?.addEventListener('change', onImportJson);
 
     // Flashcards
     this.els.flashcardBox?.addEventListener('click', () => {
@@ -494,8 +654,8 @@ export class AppUI {
     document.querySelectorAll('.theme-btn').forEach((btn) => {
       const active = btn.dataset.theme === theme;
       btn.className = active
-        ? 'theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium transition bg-white/[0.12] text-white flex items-center justify-center gap-1'
-        : 'theme-btn px-1.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1';
+        ? 'theme-btn p-1.5 rounded-full text-[11px] font-semibold transition bg-white/[0.16] text-white shadow-sm ring-1 ring-white/[0.15] flex items-center justify-center gap-1'
+        : 'theme-btn p-1.5 rounded-full text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1';
     });
     settingsManager.save(state);
   }
@@ -506,13 +666,13 @@ export class AppUI {
     const isAi = mode === 'book-ai';
     if (this.els.modeBookAiBtn) {
       this.els.modeBookAiBtn.className = isAi
-        ? 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-emerald-500/20 text-[#10B981] flex items-center gap-1 whitespace-nowrap'
-        : 'px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
+        ? 'px-2 lg:px-2.5 py-1 rounded-full text-[11px] font-semibold transition bg-emerald-500/20 text-[#34D399] border border-emerald-500/40 flex items-center gap-1 whitespace-nowrap'
+        : 'px-2 lg:px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-400 hover:text-zinc-200 border border-transparent transition flex items-center gap-1 whitespace-nowrap';
     }
     if (this.els.modeBasicBtn) {
       this.els.modeBasicBtn.className = !isAi
-        ? 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-white/[0.12] text-white flex items-center gap-1 whitespace-nowrap'
-        : 'px-2 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1 whitespace-nowrap';
+        ? 'px-2 lg:px-2.5 py-1 rounded-full text-[11px] font-semibold transition bg-emerald-500/20 text-[#34D399] border border-emerald-500/40 flex items-center gap-1 whitespace-nowrap'
+        : 'px-2 lg:px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-400 hover:text-zinc-200 border border-transparent transition flex items-center gap-1 whitespace-nowrap';
     }
     document.querySelectorAll('.mode-mirror-ai').forEach((el) => {
       el.className = isAi
@@ -528,16 +688,60 @@ export class AppUI {
   }
 
   updateAudioButtonsUI() {
-    const { isPlaying, activeId } = stateManager.getState().audioState;
+    const { isPlaying, isLoading, isPaused, activeId, currentChunk, totalChunks } = stateManager.getState().audioState;
     document.querySelectorAll('[data-bn-audio-id]').forEach((btn) => {
       const active = isPlaying && activeId === btn.dataset.bnAudioId;
       const labelEl = btn.querySelector('.bn-audio-label');
+      const spinnerEl = btn.querySelector('.bn-audio-spinner');
       btn.classList.toggle('ring-2', active);
       btn.classList.toggle('ring-emerald-400/70', active);
+      btn.classList.toggle('animate-pulse', active && Boolean(isLoading));
+      if (spinnerEl) {
+        spinnerEl.classList.toggle('hidden', !(active && isLoading));
+      }
       if (labelEl) {
-        labelEl.textContent = active ? btn.dataset.stopLabel || 'থামান' : btn.dataset.idleLabel || '';
+        if (active && isLoading) {
+          labelEl.textContent = 'Buffering...';
+        } else if (active) {
+          const baseStop = btn.dataset.stopLabel || 'থামান';
+          labelEl.textContent = totalChunks > 1 ? `${baseStop} (${currentChunk}/${totalChunks})` : baseStop;
+        } else {
+          labelEl.textContent = btn.dataset.idleLabel || '';
+        }
       }
     });
+
+    document.querySelectorAll('[data-audio-transport]').forEach((bar) => {
+      const id = bar.dataset.audioTransport;
+      const active = isPlaying && activeId === id;
+      bar.classList.toggle('hidden', !active);
+      bar.classList.toggle('inline-flex', active);
+      const pauseBtn = bar.querySelector(`[data-audio-pause-btn="${id}"]`);
+      if (pauseBtn) {
+        pauseBtn.textContent = isPaused ? '▶ Resume' : '⏸ Pause';
+      }
+      const chunkEl = bar.querySelector(`[data-audio-chunk-label="${id}"]`);
+      if (chunkEl) {
+        chunkEl.textContent = `${currentChunk || 1}/${totalChunks || 1}`;
+      }
+    });
+  }
+
+  async toggleWordbookEntry(entry) {
+    if (!entry?.english) return null;
+    const state = stateManager.getState();
+    const srcLower = String(entry.english).trim().toLowerCase();
+    const canonTgt = canonicalizeLanguageTag(entry.targetLanguage || state.targetLanguage || 'bn');
+    const existing = state.savedWords.find(
+      (w) =>
+        String(w.english || '').trim().toLowerCase() === srcLower &&
+        canonicalizeLanguageTag(w.targetLanguage || 'bn') === canonTgt
+    );
+    if (existing) {
+      await this.deleteSavedWord(existing.id);
+      return null;
+    }
+    return this.saveWordToWordbook(entry);
   }
 
   async saveWordToWordbook(entry) {
@@ -562,11 +766,14 @@ export class AppUI {
 
     const item = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      english: String(entry.english).trim(),
+      lookupId: entry.id || null,
+      english: cleanExtractedText(String(entry.english).trim()),
       bangla: entry.bangla || '',
       pos: entry.pos || '',
       def: entry.def || '',
-      contextSentence: entry.contextSentence || '',
+      nuance: entry.nuance || '',
+      qcStatus: entry.qcStatus || null,
+      contextSentence: cleanExtractedText(entry.contextSentence || ''),
       sourceLanguage: canonSrc,
       targetLanguage: canonTgt,
       sourceDir: getTextDirection(canonSrc),
@@ -578,6 +785,7 @@ export class AppUI {
     this.resetFlashcardOrder();
     this.renderSavedWords();
     this.renderFlashcards();
+    eventBus.emit('saved:updated', state.savedWords);
     this.showToast(`Saved "${item.english}" to Wordbook`);
     return item;
   }
@@ -589,13 +797,28 @@ export class AppUI {
     this.resetFlashcardOrder();
     this.renderSavedWords();
     this.renderFlashcards();
+    eventBus.emit('saved:updated', state.savedWords);
     this.showToast('Removed from Wordbook');
+  }
+
+  practiceSavedCard(cardId) {
+    const state = stateManager.getState();
+    const idxInSaved = state.savedWords.findIndex((w) => w.id === cardId);
+    if (idxInSaved === -1) return;
+    if (state.flashcardDeckOrder.length !== state.savedWords.length) {
+      state.flashcardDeckOrder = state.savedWords.map((_, i) => i);
+    }
+    const orderPos = state.flashcardDeckOrder.indexOf(idxInSaved);
+    state.flashcardIdx = orderPos >= 0 ? orderPos : 0;
+    this.switchSidebarTab('flashcards');
+    this._persistFlashcardState();
   }
 
   renderSavedWords() {
     const state = stateManager.getState();
     const total = state.savedWords.length;
     if (this.els.savedCountBadge) this.els.savedCountBadge.textContent = total;
+    if (this.els.menuSavedCountBadge) this.els.menuSavedCountBadge.textContent = total;
     if (this.els.tabSavedCount) this.els.tabSavedCount.textContent = total;
     if (this.els.savedWordsHeaderCount) this.els.savedWordsHeaderCount.textContent = total;
 
@@ -626,6 +849,7 @@ export class AppUI {
             <p dir="${escapeHtml(w.targetDir || getTextDirection(tgtLang))}" class="font-bn-book text-sm font-medium text-emerald-300 mt-0.5 bidi-plaintext">${escapeHtml(w.bangla)}</p>
           </div>
           <div class="flex items-center gap-1 shrink-0">
+            <button data-saved-action="practice-card" data-card-id="${escapeHtml(w.id)}" title="Practice in Flashcards" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-sky-300"><i data-lucide="layers" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="speak-src" data-speak="${escapeHtml(w.english)}" data-lang="${escapeHtml(srcLang)}" data-audio-id="saved-src-${escapeHtml(w.id)}" ${srcTtsOk ? '' : 'disabled title="TTS unavailable for this language"'} class="p-1.5 rounded-lg hover:bg-zinc-800 text-sky-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="speak-tgt" data-speak="${escapeHtml(w.bangla)}" data-lang="${escapeHtml(tgtLang)}" data-bn-audio-id="saved-bn-${escapeHtml(w.id)}" ${tgtTtsOk ? '' : 'disabled title="TTS unavailable for this language"'} class="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="delete" data-delete-id="${escapeHtml(w.id)}" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
@@ -659,6 +883,90 @@ export class AppUI {
     this.showToast('Exported BoiPoka_Wordbook.csv');
   }
 
+  exportWordbookJson() {
+    const state = stateManager.getState();
+    const payload = {
+      version: '10.0.0',
+      exportedAt: new Date().toISOString(),
+      savedWords: state.savedWords || [],
+      history: state.history || [],
+      flashcardState: {
+        deckLength: this._getActiveDeck().deck.length,
+        flashcardIdx: state.flashcardIdx,
+        flashcardDeckOrder: state.flashcardDeckOrder
+      }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'BoiPoka_Studio_Backup.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    this.showToast(`Exported ${payload.savedWords.length} saved items as JSON`);
+  }
+
+  async importWordbookJsonFile(file) {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const rawWords = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.savedWords) ? parsed.savedWords : null;
+      if (!rawWords) {
+        this.showToast({ message: 'Invalid JSON backup format', type: 'error' });
+        return 0;
+      }
+      const state = stateManager.getState();
+      let importedCount = 0;
+      for (const raw of rawWords) {
+        if (!raw?.english) continue;
+        const srcLower = String(raw.english).trim().toLowerCase();
+        const canonSrc = canonicalizeLanguageTag(raw.sourceLanguage || 'en');
+        const canonTgt = canonicalizeLanguageTag(raw.targetLanguage || 'bn');
+        const dup = state.savedWords.some(
+          (w) =>
+            String(w.english || '').trim().toLowerCase() === srcLower &&
+            canonicalizeLanguageTag(w.targetLanguage || 'bn') === canonTgt
+        );
+        if (dup) continue;
+        const entry = {
+          id: raw.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          lookupId: raw.lookupId || null,
+          english: String(raw.english).trim(),
+          bangla: String(raw.bangla || raw.translatedText || ''),
+          pos: String(raw.pos || ''),
+          def: String(raw.def || ''),
+          nuance: String(raw.nuance || ''),
+          qcStatus: raw.qcStatus || null,
+          contextSentence: String(raw.contextSentence || ''),
+          sourceLanguage: canonSrc,
+          targetLanguage: canonTgt,
+          sourceDir: getTextDirection(canonSrc),
+          targetDir: getTextDirection(canonTgt),
+          savedAt: raw.savedAt || new Date().toISOString()
+        };
+        state.savedWords.push(entry);
+        await database.saveWordbookEntry(entry);
+        importedCount += 1;
+      }
+      if (!Array.isArray(parsed) && Array.isArray(parsed?.history) && parsed.history.length > 0 && state.history.length === 0) {
+        state.history = parsed.history.slice(0, 18);
+        await database.saveHistory(state.history);
+        translationUI.renderRecentHistory();
+      }
+      this.resetFlashcardOrder();
+      this.renderSavedWords();
+      this.renderFlashcards();
+      eventBus.emit('saved:updated', state.savedWords);
+      this.showToast(`Imported ${importedCount} new wordbook item${importedCount === 1 ? '' : 's'}`);
+      return importedCount;
+    } catch (err) {
+      this.showToast({ message: `JSON import failed: ${err?.message || 'parse error'}`, type: 'error' });
+      return 0;
+    }
+  }
+
   _getActiveDeck() {
     const saved = stateManager.getState().savedWords;
     const isStarter = saved.length === 0;
@@ -672,12 +980,23 @@ export class AppUI {
     return deck[realIdx] || deck[0];
   }
 
-  resetFlashcardOrder() {
+  _persistFlashcardState() {
+    const state = stateManager.getState();
+    const { deck } = this._getActiveDeck();
+    database.saveFlashcardState({
+      deckLength: deck.length,
+      flashcardIdx: state.flashcardIdx,
+      flashcardDeckOrder: state.flashcardDeckOrder
+    }).catch(() => {});
+  }
+
+  resetFlashcardOrder(persist = true) {
     const state = stateManager.getState();
     const { deck } = this._getActiveDeck();
     state.flashcardDeckOrder = deck.map((_, i) => i);
     state.flashcardIdx = 0;
     state.isFlashcardFlipped = false;
+    if (persist) this._persistFlashcardState();
   }
 
   shuffleFlashcards() {
@@ -691,6 +1010,7 @@ export class AppUI {
       [state.flashcardDeckOrder[i], state.flashcardDeckOrder[j]] = [state.flashcardDeckOrder[j], state.flashcardDeckOrder[i]];
     }
     state.flashcardIdx = 0;
+    this._persistFlashcardState();
     this.renderFlashcards();
     this.showToast('Shuffled flashcards');
   }
@@ -700,6 +1020,7 @@ export class AppUI {
     const { deck } = this._getActiveDeck();
     if (!deck.length) return;
     state.flashcardIdx = (state.flashcardIdx + delta + deck.length) % deck.length;
+    this._persistFlashcardState();
     this.renderFlashcards();
   }
 
@@ -710,6 +1031,7 @@ export class AppUI {
       state.flashcardDeckOrder = deck.map((_, i) => i);
     }
     const total = deck.length;
+    if (this.els.tabCardsCount) this.els.tabCardsCount.textContent = total;
     state.flashcardIdx = Math.max(0, Math.min(total - 1, state.flashcardIdx));
     const card = this._getCurrentFlashcard();
 

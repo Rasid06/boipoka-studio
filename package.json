@@ -1,7 +1,7 @@
 {
   "name": "boipoka-studio",
-  "version": "9.0.0",
-  "description": "BoiPoka Studio v9 — Hardened 24-Language Smart Multilingual PDF Reader with SHA-256 Identity, Local Asset Bundling, Capability-Aware OCR, RTL Support, Book-Grade AI & TQC",
+  "version": "10.0.0",
+  "description": "BoiPoka Studio v10 — Multilingual PDF Reader with Book-Grade AI Streaming, OCR-Aware TQC Sync, Persistent Wordbook/Flashcards & Hardened Proxy",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173",
@@ -22,6 +22,7 @@
     "helmet": "^7.1.0",
     "jspdf": "2.5.2",
     "lucide": "0.468.0",
+    "msedge-tts": "^2.1.1",
     "pdfjs-dist": "3.11.174",
     "tesseract.js": "5.1.1"
   },

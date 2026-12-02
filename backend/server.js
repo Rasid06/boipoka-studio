@@ -81,7 +81,7 @@ export function createApp(overrides = {}) {
     max: Math.max(1, Number(overrides.rateLimitMax ?? process.env.RATE_LIMIT_MAX_REQUESTS ?? 30) || 30),
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => req.path === '/health',
+    skip: (req) => req.path === '/health' || req.path === '/tts' || req.path === '/tts/voices',
     message: {
       ok: false,
       code: 'RATE_LIMIT_EXCEEDED',
@@ -89,6 +89,19 @@ export function createApp(overrides = {}) {
     }
   });
 
+  const ttsLimiter = rateLimit({
+    windowMs: 60000,
+    max: Math.max(60, Number(overrides.ttsRateLimitMax ?? 180) || 180),
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      ok: false,
+      code: 'TTS_RATE_LIMIT_EXCEEDED',
+      error: 'Too many audio requests. Please wait a moment.'
+    }
+  });
+
+  app.use('/api/tts', ttsLimiter);
   app.use('/api', limiter);
   app.use(
     '/api',
@@ -108,7 +121,24 @@ export function createApp(overrides = {}) {
       maxOutputTokens: abuseGuard.maxOutputTokens
     });
 
-  app.use('/api', createAiRouter(providerEntry, { abuseGuard, allowedModels }));
+  // Lightweight root health check for hosting probes & cold-start wake-up monitoring
+  app.get('/health', (_req, res) => {
+    res.json({
+      ok: true,
+      version: '10.0.0',
+      provider: providerEntry.name,
+      configured: providerEntry.service.isConfigured(),
+      defaultModel: providerEntry.service.defaultModel,
+      allowedModels: Array.from(allowedModels),
+      limits: abuseGuard.getLimitsSummary()
+    });
+  });
+
+  app.use('/api', createAiRouter(providerEntry, {
+    abuseGuard,
+    allowedModels,
+    neuralTtsService: overrides.neuralTtsService
+  }));
 
   // Serve built dist/ if present, otherwise serve root ES modules for local preview
   const distDir = path.join(projectRoot, 'dist');
@@ -147,19 +177,94 @@ export function createApp(overrides = {}) {
   return { app, port, providerEntry, abuseGuard, allowedModels };
 }
 
-// Start server when executed directly
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const { app, port, providerEntry, abuseGuard } = createApp();
+/**
+ * Probe whether an active BoiPoka Studio server is already listening on the given port.
+ * @param {number} port
+ * @param {typeof fetch} [fetchImpl]
+ */
+export async function probeExistingBackend(port, fetchImpl = fetch) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    for (const endpoint of [`http://127.0.0.1:${port}/health`, `http://127.0.0.1:${port}/api/health`]) {
+      try {
+        const res = await fetchImpl(endpoint, { signal: controller.signal });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        if (data && data.ok) return data;
+      } catch {
+        // Try next probe endpoint
+      }
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Start the HTTP server with safe EADDRINUSE handling and graceful socket shutdown.
+ */
+export function startServer(overrides = {}) {
+  const { app, port, providerEntry, abuseGuard } = createApp(overrides);
   const configured = providerEntry.service.isConfigured();
   const limits = abuseGuard.getLimitsSummary();
-  app.listen(port, () => {
-    console.log(
-      `[BoiPoka Studio v9 Backend] http://localhost:${port} | provider=${providerEntry.name} | keyConfigured=${configured} | defaultModel=${providerEntry.service.defaultModel} | sessionCap=${limits.sessionDailyCap}/day | globalCap=${limits.globalDailyRequestCap}/day`
+  const log = overrides.logger || console;
+
+  const server = app.listen(port, () => {
+    log.log(
+      `[BoiPoka Studio v10 Backend] http://localhost:${port} | provider=${providerEntry.name} | keyConfigured=${configured} | defaultModel=${providerEntry.service.defaultModel} | sessionCap=${limits.sessionDailyCap}/day | globalCap=${limits.globalDailyRequestCap}/day`
     );
     if (!configured) {
-      console.warn(
-        '[BoiPoka Studio v9 Backend] WARNING: GEMINI_API_KEY is missing or placeholder. AI routes will return HTTP 503 until configured.'
+      log.warn(
+        '[BoiPoka Studio v10 Backend] WARNING: GEMINI_API_KEY is missing or placeholder. AI routes will return HTTP 503 until configured.'
       );
     }
   });
+
+  server.on('error', async (err) => {
+    if (err?.code === 'EADDRINUSE') {
+      const existing = await probeExistingBackend(port, overrides.fetchImpl);
+      if (existing) {
+        log.error(
+          `[BoiPoka Studio v10 Backend] Port ${port} is already in use by an active BoiPoka Studio server (version=${existing.version || 'unknown'}, provider=${existing.provider || 'unknown'}). Open http://localhost:${port} or stop the old server before restarting.`
+        );
+      } else {
+        log.error(
+          `[BoiPoka Studio v10 Backend] Port ${port} is already in use by another process.\n` +
+            `  - Free the port (Windows CMD): for /f "tokens=5" %a in ('netstat -ano ^| findstr :${port} ^| findstr LISTENING') do taskkill /PID %a /F\n` +
+            `  - Or start on another port: set PORT=${port + 1}&& npm start`
+        );
+      }
+      if (typeof overrides.onPortInUse === 'function') {
+        overrides.onPortInUse(err, existing);
+      } else {
+        process.exitCode = 1;
+      }
+      return;
+    }
+
+    log.error(`[BoiPoka Studio v10 Backend] Server error: ${err?.message || err}`);
+    if (typeof overrides.onError === 'function') {
+      overrides.onError(err);
+    } else {
+      process.exitCode = 1;
+    }
+  });
+
+  if (overrides.registerSignalHandlers !== false) {
+    const shutdown = () => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2000).unref();
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  }
+
+  return server;
+}
+
+// Start server when executed directly
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  startServer();
 }

@@ -226,6 +226,12 @@ export function initPdfWorker() {
 
 export function generateSampleLiteraryPdf() {
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  if (typeof doc.setCreationDate === 'function') {
+    doc.setCreationDate(new Date('2026-01-01T00:00:00Z'));
+  }
+  if (typeof doc.setFileId === 'function') {
+    doc.setFileId('B010CA00000000000000000000000010');
+  }
   const marginX = 56;
   const maxWidth = 483;
 
@@ -428,7 +434,11 @@ export class PdfManager {
       }
 
       const savedPage = await database.resolveLegacyReadingProgress(state.documentId, state.pdfName, byteLength);
+      const savedProgressRec = await database.getReadingProgressRecord(state.documentId);
       state.currentPage = Math.max(1, Math.min(state.totalPages, savedPage));
+      if (savedProgressRec?.scale && Math.abs(savedProgressRec.scale - state.scale) >= 0.02) {
+        state.scale = Math.max(0.35, Math.min(3.0, savedProgressRec.scale));
+      }
 
       // Load document glossary & bookmarks keyed strictly by SHA-256 documentId
       const [glossary, bookmarks, highlights, notes] = await Promise.all([

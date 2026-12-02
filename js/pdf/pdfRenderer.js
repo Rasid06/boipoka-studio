@@ -24,7 +24,12 @@ export class PdfRenderer {
     this.canvasPool = [];
     this.pageObserver = null;
     this.scrollTrackingObserver = null;
+    this.programmaticLockUntil = 0;
     this.ocrOverlays = new Map(); // pageNum -> { text, dir } preserved across canvas eviction
+  }
+
+  lockVisibleTracking(ms = 450) {
+    this.programmaticLockUntil = Date.now() + ms;
   }
 
   bindElements({ containerEl, viewportEl }) {
@@ -64,27 +69,55 @@ export class PdfRenderer {
 
   evictDistantCanvases(centerPage, radiusOverride = null) {
     const state = stateManager.getState();
-    const radius = radiusOverride !== null ? radiusOverride : state.deviceProfile.canvasWindowRadius;
-    if (!state.pdfDoc || state.totalPages <= radius * 2 + 2 || !this.containerEl) return;
+    const radius = radiusOverride !== null ? radiusOverride : (state.deviceProfile.canvasWindowRadius ?? 2);
+    const maxActive = state.deviceProfile.maxActiveCanvases ?? 5;
+    if (!state.pdfDoc || !this.containerEl) return;
+
+    // Cancel stale in-flight PDF.js render tasks that moved outside the buffer window
+    for (const [pendingPage, task] of Array.from(this.activeRenderTasks.entries())) {
+      if (Math.abs(pendingPage - centerPage) > radius + 1) {
+        try {
+          task.cancel();
+        } catch {
+          // Ignore
+        }
+        this.activeRenderTasks.delete(pendingPage);
+        this.renderingPages.delete(pendingPage);
+      }
+    }
+
+    const evictPage = (pageNum) => {
+      const wrapper = this.containerEl.querySelector(`.pdf-page-wrapper[data-page-number="${pageNum}"]`);
+      if (wrapper) {
+        const oldCanvas = wrapper.querySelector('canvas');
+        if (oldCanvas) this.releaseCanvas(oldCanvas);
+        const badge = wrapper.querySelector('.pdf-page-badge');
+        const overlay = wrapper.querySelector('.ocrTextOverlay');
+        if (overlay && overlay.textContent) {
+          this.ocrOverlays.set(pageNum, { text: overlay.textContent, dir: overlay.dir || 'ltr' });
+        }
+        wrapper.innerHTML = '';
+        wrapper.classList.add('pdf-page-skeleton');
+        if (overlay) wrapper.appendChild(overlay);
+        if (badge) wrapper.appendChild(badge);
+        perfMonitor.metrics.evictedCanvases += 1;
+      }
+      this.renderedPages.delete(pageNum);
+    };
 
     for (const pageNum of Array.from(this.renderedPages)) {
       if (Math.abs(pageNum - centerPage) > radius) {
-        const wrapper = this.containerEl.querySelector(`.pdf-page-wrapper[data-page-number="${pageNum}"]`);
-        if (wrapper) {
-          const oldCanvas = wrapper.querySelector('canvas');
-          if (oldCanvas) this.releaseCanvas(oldCanvas);
-          const badge = wrapper.querySelector('.pdf-page-badge');
-          const overlay = wrapper.querySelector('.ocrTextOverlay');
-          if (overlay && overlay.textContent) {
-            this.ocrOverlays.set(pageNum, { text: overlay.textContent, dir: overlay.dir || 'ltr' });
-          }
-          wrapper.innerHTML = '';
-          wrapper.classList.add('pdf-page-skeleton');
-          if (overlay) wrapper.appendChild(overlay);
-          if (badge) wrapper.appendChild(badge);
-          perfMonitor.metrics.evictedCanvases += 1;
-        }
-        this.renderedPages.delete(pageNum);
+        evictPage(pageNum);
+      }
+    }
+
+    // Hard memory cap (~5 canvases max): evict farthest pages first if buffer exceeds maxActive
+    if (this.renderedPages.size > maxActive) {
+      const sortedByDist = Array.from(this.renderedPages).sort(
+        (a, b) => Math.abs(b - centerPage) - Math.abs(a - centerPage)
+      );
+      while (this.renderedPages.size > maxActive && sortedByDist.length > 0) {
+        evictPage(sortedByDist.shift());
       }
     }
   }
@@ -119,7 +152,7 @@ export class PdfRenderer {
   _processQueue() {
     const state = stateManager.getState();
     const maxConcurrent = state.deviceProfile.maxConcurrentRenders;
-    const radiusLimit = state.deviceProfile.canvasWindowRadius + 2;
+    const radiusLimit = (state.deviceProfile.canvasWindowRadius ?? 2) + 1;
     if (!state.pdfDoc || this.activeRenderCount >= maxConcurrent || this.renderQueue.size === 0) return;
 
     let bestPage = null;
@@ -220,23 +253,36 @@ export class PdfRenderer {
 
     this.pageObserver = new IntersectionObserver(
       (entries) => {
+        const curPage = stateManager.getState().currentPage || 1;
+        const radius = stateManager.getState().deviceProfile?.canvasWindowRadius ?? 2;
         entries.forEach((entry) => {
           const pageNum = parseInt(entry.target.dataset.pageNumber, 10);
           if (entry.isIntersecting) {
             this.enqueuePage(pageNum, entry.target, gen);
           } else {
             this.renderQueue.delete(pageNum);
+            const inFlight = this.activeRenderTasks.get(pageNum);
+            if (inFlight && Math.abs(pageNum - curPage) > radius + 1) {
+              try {
+                inFlight.cancel();
+              } catch {
+                // Ignore
+              }
+              this.activeRenderTasks.delete(pageNum);
+              this.renderingPages.delete(pageNum);
+            }
           }
         });
       },
       {
         root: this.viewportEl,
-        rootMargin: `${state.deviceProfile.rootMarginPx}px 0px`
+        rootMargin: `${state.deviceProfile.rootMarginPx || 800}px 0px`
       }
     );
 
     this.scrollTrackingObserver = new IntersectionObserver(
       (entries) => {
+        if (Date.now() < this.programmaticLockUntil) return;
         let bestEntry = null;
         for (const entry of entries) {
           if (entry.isIntersecting && (!bestEntry || entry.intersectionRatio > bestEntry.intersectionRatio)) {
@@ -383,6 +429,7 @@ export class PdfRenderer {
       }
 
       this.renderedPages.add(pageNum);
+      this.evictDistantCanvases(stateManager.getState().currentPage || pageNum);
       perfMonitor.recordPageRender(pageNum, performance.now() - renderStart, pageNum === state.currentPage);
     } catch (err) {
       if (canvas && !canvas.parentElement) this.releaseCanvas(canvas);

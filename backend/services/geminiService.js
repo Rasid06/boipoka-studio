@@ -280,4 +280,193 @@ export class GeminiServerService {
       clearTimeout(timer);
     }
   }
+
+  /**
+   * Stream token deltas from Gemini streamGenerateContent?alt=sse with clean 404/thinking fallbacks.
+   */
+  async generateStream(options = {}, onDelta = null) {
+    const {
+      model = null,
+      thinkingSpeed = 'fast',
+      systemInstruction = '',
+      userPrompt = '',
+      responseSchema = null,
+      temperature = 0.25,
+      maxOutputTokens = null,
+      skipThinking = false,
+      triedModels = null
+    } = options;
+
+    if (!this.isConfigured()) {
+      const err = new Error('Server GEMINI_API_KEY is not configured in environment variables.');
+      err.httpStatus = 503;
+      err.code = 'BACKEND_NOT_CONFIGURED';
+      throw err;
+    }
+
+    const targetModel = normalizeModelId(model || this.defaultModel);
+    if (!this.allowedModels.has(targetModel)) {
+      const err = new Error(`Model "${targetModel}" is not allowed.`);
+      err.httpStatus = 400;
+      err.code = 'INVALID_MODEL';
+      throw err;
+    }
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:streamGenerateContent?alt=sse`;
+    const clampedOut = Math.max(
+      1,
+      Math.min(Number(maxOutputTokens) || this.maxOutputTokens, this.maxOutputTokens)
+    );
+
+    const generationConfig = {
+      temperature: Math.max(0, Math.min(1.5, Number(temperature) || 0.25)),
+      maxOutputTokens: clampedOut
+    };
+    if (!skipThinking) {
+      const thinkingCfg = buildThinkingConfig(targetModel, thinkingSpeed);
+      if (thinkingCfg) generationConfig.thinkingConfig = thinkingCfg;
+    }
+    if (responseSchema && typeof responseSchema === 'object') {
+      generationConfig.responseMimeType = 'application/json';
+      generationConfig.responseSchema = responseSchema;
+    }
+
+    const payload = {
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig
+    };
+    if (systemInstruction) {
+      payload.systemInstruction = { parts: [{ text: systemInstruction }] };
+    }
+
+    const startTs = Date.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+
+    try {
+      const res = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey
+        },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
+      });
+
+      if (!res.ok) {
+        const rawErr = await res.text();
+        let parsedErr = null;
+        try {
+          parsedErr = rawErr ? JSON.parse(rawErr) : null;
+        } catch {
+          parsedErr = null;
+        }
+        const apiErr = parsedErr?.error || {};
+        const apiMsg = apiErr.message || `Upstream Gemini stream failed (HTTP ${res.status})`;
+
+        if (!skipThinking && res.status === 400 && /thinking/i.test(apiMsg)) {
+          noThinkingModels.add(targetModel.toLowerCase());
+          return this.generateStream({ ...options, model: targetModel, skipThinking: true }, onDelta);
+        }
+
+        if (res.status === 404 || (res.status === 400 && /no longer available|not found/i.test(apiMsg))) {
+          const seen = triedModels instanceof Set ? new Set(triedModels) : new Set();
+          seen.add(targetModel);
+          const fallbacks = [this.defaultModel, 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
+          const nextModel = fallbacks.find((m) => m && this.allowedModels.has(m) && !seen.has(m));
+          if (nextModel) {
+            return this.generateStream({ ...options, model: nextModel, skipThinking: false, triedModels: seen }, onDelta);
+          }
+        }
+
+        const err = new Error(apiMsg);
+        err.httpStatus = res.status;
+        err.code = apiErr.status || (res.status === 503 ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_ERROR');
+        throw err;
+      }
+
+      if (!res.body || typeof res.body.getReader !== 'function') {
+        const fallback = await this.generate({ ...options, model: targetModel });
+        if (typeof onDelta === 'function' && fallback.text) onDelta(fallback.text);
+        return fallback;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      let fullText = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split(/\r?\n/);
+        sseBuffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const jsonStr = trimmed.slice(5).trim();
+          if (!jsonStr || jsonStr === '[DONE]') continue;
+          try {
+            const evt = JSON.parse(jsonStr);
+            const delta = evt?.candidates?.[0]?.content?.parts
+              ?.map((p) => (typeof p.text === 'string' ? p.text : ''))
+              .join('') || '';
+            if (delta) {
+              fullText += delta;
+              if (typeof onDelta === 'function') onDelta(delta, fullText);
+            }
+          } catch {
+            // Skip incomplete SSE chunk
+          }
+        }
+      }
+
+      if (!fullText.trim()) {
+        const err = new Error('AI provider returned an empty stream.');
+        err.httpStatus = 502;
+        err.code = 'EMPTY_UPSTREAM_RESPONSE';
+        throw err;
+      }
+
+      const latencyMs = Date.now() - startTs;
+      const estimatedOutputTokens = Math.ceil(fullText.length / 4);
+      let data = null;
+      if (responseSchema) {
+        const cleanedJson = fullText
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        data = JSON.parse(cleanedJson);
+      }
+
+      return {
+        text: fullText.trim(),
+        data,
+        model: targetModel,
+        provider: 'gemini',
+        latencyMs,
+        estimatedOutputTokens
+      };
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        const timeoutErr = new Error('AI stream request timed out on server.');
+        timeoutErr.httpStatus = 504;
+        timeoutErr.code = 'UPSTREAM_TIMEOUT';
+        throw timeoutErr;
+      }
+      if (!err?.httpStatus) {
+        const unavailableErr = new Error('Upstream AI service is currently unreachable.');
+        unavailableErr.httpStatus = 503;
+        unavailableErr.code = 'UPSTREAM_UNAVAILABLE';
+        throw unavailableErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }

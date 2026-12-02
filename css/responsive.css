@@ -1,5 +1,15 @@
-/* Mobile-First Bottom Sheet for Floating Translation Tooltip */
+/* Mobile-First Bottom Sheet & Capsule Touch Targets */
 @media (max-width: 639px) {
+  #pdfSubToolbar {
+    max-width: calc(100vw - 20px);
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+
+  #pdfSubToolbar button {
+    min-height: 40px;
+  }
+
   #floatingTooltip {
     left: 10px !important;
     right: 10px !important;
@@ -7,7 +17,7 @@
     top: auto !important;
     width: auto !important;
     max-width: none !important;
-    max-height: 52dvh;
+    max-height: 44dvh;
     overflow-y: auto;
   }
 }

@@ -6,6 +6,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { createApp } from '../../backend/server.js';
+import { NeuralTtsService } from '../../backend/services/neuralTtsService.js';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -79,14 +80,64 @@ function buildXrefAndTrailer(size, offsets, xrefStart) {
   return `${xref}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
 }
 
+/**
+ * Build a multi-page valid PDF 1.4 buffer (e.g. 255 pages) for canvas virtualization & scroll memory verification.
+ */
+function buildMultiPagePdf(pageCount = 255) {
+  const kids = Array.from({ length: pageCount }, (_, i) => `${4 + i * 2} 0 R`).join(' ');
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    `2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>\nendobj\n`,
+    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n'
+  ];
+  for (let i = 1; i <= pageCount; i++) {
+    const pageObjId = 4 + (i - 1) * 2;
+    const contentObjId = pageObjId + 1;
+    const stream = `BT /F1 14 Tf 40 700 Td (BoiPoka Virtualized Page ${i} of ${pageCount}) Tj ET`;
+    objects.push(
+      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+    );
+    objects.push(
+      `${contentObjId} 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`
+    );
+  }
+  const header = '%PDF-1.4\n';
+  let body = '';
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(header + body, 'latin1'));
+    body += obj;
+  }
+  const xrefStart = Buffer.byteLength(header + body, 'latin1');
+  return Buffer.from(header + body + buildXrefAndTrailer(objects.length + 1, offsets, xrefStart), 'latin1');
+}
+
 function sha256Hex(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 async function startTestServer() {
-  const buildMockPayload = (userPrompt = '') => {
+  const buildMockPayload = (userPrompt = '', systemInstruction = '') => {
     if (/Detect/i.test(userPrompt)) {
       return { language: 'en', confidence: 0.96 };
+    }
+    if (systemInstruction.includes('Quality Control') && userPrompt.includes('বিষণ্ণ অথচ দূরন্ত আলো')) {
+      return {
+        hasGenuineError: true,
+        needsHumanReview: false,
+        uncertain: false,
+        reviewedTranslation: 'স্বপ্নালু আলোর মাঝে নানা ছিলেন শান্ত।',
+        contextNuance: 'এখানে "স্বপ্নালু আলো" এবং সম্মানসূচক "ছিলেন" ব্যবহৃত হয়েছে।',
+        correctionType: 'error',
+        notes: ['Refined draft phrasing and honorific register.'],
+        subscores: { meaningAccuracy: 96, contextualAccuracy: 96, grammarFluency: 96, terminologyConsistency: 96, completeness: 96 }
+      };
+    }
+    if (userPrompt.includes('wistful light') || userPrompt.includes('Jalil')) {
+      return {
+        translatedText: 'বিষণ্ণ অথচ দূরন্ত আলোর মাঝে নানা ছিল শান্ত।',
+        nuanceNote: 'এখানে "বিষণ্ণ আলো" বলতে ম্লান আলো বোঝানো হয়েছে।'
+      };
     }
     return {
       title: 'পৃষ্ঠা অনুবাদ',
@@ -102,20 +153,26 @@ async function startTestServer() {
     };
   };
 
+  const sampleMp3Frame = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(413)]);
+  const neuralTtsService = new NeuralTtsService({
+    synthesizeImpl: async () => sampleMp3Frame
+  });
+
   const { app } = createApp({
     env: {
       NODE_ENV: 'production',
       GEMINI_API_KEY: 'test-key-e2e-mocked',
       DEFAULT_AI_MODEL: 'gemini-3.5-flash-lite'
     },
+    neuralTtsService,
     providerEntry: {
       name: 'gemini',
       service: {
         isConfigured: () => true,
         defaultModel: 'gemini-3.5-flash-lite',
         allowedModels: ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-2.5-flash'],
-        async generate({ userPrompt }) {
-          const data = buildMockPayload(userPrompt);
+        async generate({ userPrompt, systemInstruction }) {
+          const data = buildMockPayload(userPrompt, systemInstruction);
           return {
             provider: 'gemini',
             model: 'gemini-3.5-flash-lite',
@@ -234,16 +291,21 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
           metrics.scrollWidth <= metrics.innerWidth,
           `Horizontal overflow at ${width}px: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`
         );
-        const maxHdr = width < 640 ? 96 : 60;
+        const maxHdr = 60;
         assert.ok(metrics.headerHeight >= 48 && metrics.headerHeight <= maxHdr, `Header height at ${width}px (got ${metrics.headerHeight}px)`);
         assert.equal(metrics.overlapped, false, `Header interactive buttons must not overlap at ${width}px`);
 
-        // Open Language & OCR Portal and assert it never clips
-        await page.locator('#langSummaryPillBtn').focus();
-        const pillFocused = await page.evaluate(() => document.activeElement?.id === 'langSummaryPillBtn');
-        assert.equal(pillFocused, true, `langSummaryPillBtn should accept focus at ${width}px`);
-
-        await page.click('#langSummaryPillBtn');
+        // Open Language & OCR Portal (desktop summary pill vs mobile workspace menu language trigger) and assert it never clips
+        if (width >= 640) {
+          await page.locator('#langSummaryPillBtn').focus();
+          const pillFocused = await page.evaluate(() => document.activeElement?.id === 'langSummaryPillBtn');
+          assert.equal(pillFocused, true, `langSummaryPillBtn should accept focus at ${width}px`);
+          await page.click('#langSummaryPillBtn');
+        } else {
+          await page.click('#workspaceMenuBtn');
+          await page.waitForSelector('#workspaceMenuPopover:not(.hidden)');
+          await page.click('#mobileLangTriggerBtn');
+        }
         await page.waitForSelector('#langPortalPopover:not(.hidden)');
         const portalRect = await page.evaluate(() => {
           const r = document.getElementById('langPortalPopover').getBoundingClientRect();
@@ -292,7 +354,9 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       await rtlPage.goto(baseUrl, { waitUntil: 'networkidle' });
       await rtlPage.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
 
-      await rtlPage.click('#langSummaryPillBtn');
+      await rtlPage.click('#workspaceMenuBtn');
+      await rtlPage.waitForSelector('#workspaceMenuPopover:not(.hidden)');
+      await rtlPage.click('#mobileLangTriggerBtn');
       await rtlPage.waitForSelector('#langPortalPopover:not(.hidden)');
       await rtlPage.click('#targetLangComboBtn');
       await rtlPage.fill('#targetLangSearchInput', 'Arabic');
@@ -315,10 +379,32 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       const bottomPillBounds = await rtlPage.evaluate(() => {
         const el = document.getElementById('pdfSubToolbar');
         const r = el.getBoundingClientRect();
-        return { left: r.left, right: r.right, innerWidth: window.innerWidth, hidden: el.classList.contains('hidden') };
+        const buttons = Array.from(el.querySelectorAll('button')).filter(
+          (b) => b.offsetParent !== null && b.getClientRects().length > 0 && window.getComputedStyle(b).display !== 'none'
+        );
+        const clippedBtn = buttons.find((b) => {
+          const br = b.getBoundingClientRect();
+          return br.left < 0 || br.right > window.innerWidth + 1 || br.height < 40;
+        });
+        return {
+          left: r.left,
+          right: r.right,
+          innerWidth: window.innerWidth,
+          hidden: el.classList.contains('hidden'),
+          clippedBtn: clippedBtn ? { id: clippedBtn.id, rect: clippedBtn.getBoundingClientRect() } : null
+        };
       });
-      assert.equal(bottomPillBounds.hidden, false, 'Floating bottom PDF pill must show when PDF loads');
+      assert.equal(bottomPillBounds.hidden, false, 'Floating capsule bottom PDF pill must show when PDF loads');
       assert.ok(bottomPillBounds.left >= 0 && bottomPillBounds.right <= bottomPillBounds.innerWidth + 1, 'Floating bottom pill must fit 390px');
+      assert.equal(bottomPillBounds.clippedBtn, null, `No capsule buttons may clip or fall under 40px touch target at 390px: ${JSON.stringify(bottomPillBounds.clippedBtn)}`);
+
+      // Verify mobile compact zoom popover opens & works cleanly
+      await rtlPage.click('#mobileZoomPillBtn');
+      await rtlPage.waitForSelector('#mobileZoomPopover:not(.hidden)');
+      await rtlPage.click('#mobileZoomInBtn');
+      await rtlPage.waitForTimeout(180);
+      await rtlPage.mouse.click(10, 100);
+      await rtlPage.waitForSelector('#mobileZoomPopover', { state: 'hidden', timeout: 5000 });
 
       // Open Studio drawer on mobile via Workspace Menu before typing long manual lookup (verifying 2-line clamp toggle)
       await rtlPage.click('#workspaceMenuBtn');
@@ -508,6 +594,318 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       assert.ok(idbIds.includes(expectedHashB), 'IndexedDB should keep distinct SHA-256 record for second shared-name.pdf');
       assert.deepEqual(pageErrors, [], `Unexpected page errors during smoke workflow: ${pageErrors.join('; ')}`);
 
+      await context.close();
+    });
+
+    await t.test('4. BoiPoka v10 checklist: desktop split-view mini-bar, single-row toolbar, QC sync, neutral-to-amber bookmark & reload persistence', async () => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      // Delay first /health response >2.6s to verify non-blocking "Waking up AI server..." banner
+      let healthDelayedOnce = false;
+      await page.route('**/health', async (route) => {
+        if (!healthDelayedOnce) {
+          healthDelayedOnce = true;
+          await new Promise((r) => setTimeout(r, 2700));
+        }
+        await route.continue();
+      });
+
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => {
+        const banner = document.getElementById('serverWakingBanner');
+        return banner && !banner.classList.contains('hidden') && banner.textContent.includes('Waking up AI server');
+      }, null, { timeout: 6000 });
+      await page.waitForFunction(() => document.getElementById('serverWakingBanner')?.classList.contains('hidden'), null, { timeout: 10000 });
+
+      // Load 2+ page Sample Book & advance to Page 2
+      await page.click('#loadSampleBtn');
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] canvas', { timeout: 15000 });
+      await page.click('#nextPageBtn');
+      await page.waitForFunction(() => document.getElementById('pageNumberInput')?.value === '2', null, { timeout: 10000 });
+
+      // Verify bottom toolbar is single-row on desktop split-view
+      const toolbarSingleRow = await page.evaluate(() => {
+        const tb = document.getElementById('pdfSubToolbar');
+        const tr = document.getElementById('subTranslatePageBtn').getBoundingClientRect();
+        const su = document.getElementById('subSummarizePageBtn').getBoundingClientRect();
+        return Math.abs(tr.top - su.top) < 8 && tb.getBoundingClientRect().height < 52;
+      });
+      assert.equal(toolbarSingleRow, true, 'Bottom PDF toolbar must remain a clean single row on desktop split-view');
+
+      // Verify bookmark icon starts neutral gray when Saved (0)
+      const beforeSaveState = await page.evaluate(() => {
+        const btn = document.getElementById('sbSaveBtn');
+        return {
+          pressed: btn?.getAttribute('aria-pressed'),
+          hasAmber: btn?.classList.contains('text-amber-400'),
+          tabSaved: document.getElementById('tabSavedCount')?.textContent,
+          tabCards: document.getElementById('tabCardsCount')?.textContent
+        };
+      });
+      assert.equal(beforeSaveState.pressed, 'false');
+      assert.equal(beforeSaveState.hasAmber, false, 'Bookmark icon must NOT be yellow when Saved (0)');
+      assert.equal(beforeSaveState.tabSaved, '0');
+
+      // Select simulated PDF text via selection:text dispatch on desktop split-view -> shows mini-bar, NOT giant floatingTooltip
+      await page.evaluate(() => {
+        const pageEl = document.querySelector('.pdf-page-wrapper[data-page-number="1"]');
+        const r = pageEl.getBoundingClientRect();
+        // Dispatch long passage with OCR artifacts and trigger QC wording change
+        const input = document.getElementById('manualSearchInput');
+        if (input) input.value = "Jali l’ s fa9ade stood in wistful light beside Grandfather, waiting patiently near the willow stream in Herat for hours.";
+      });
+      await page.locator('#manualSearchForm button[type="submit"]').click();
+      await page.waitForSelector('#sidebarLookupContent:not(.hidden)', { timeout: 10000 });
+
+      // Wait for post-QC update across Active View, Context Nuance & Recent Lookups
+      await page.waitForFunction(() => {
+        const b = document.getElementById('sbBanglaMeaning')?.textContent || '';
+        const n = document.getElementById('sbNuanceText')?.textContent || '';
+        const h = document.getElementById('recentHistoryList')?.textContent || '';
+        return b.includes('স্বপ্নালু আলো') && n.includes('স্বপ্নালু আলো') && h.includes('স্বপ্নালু আলো');
+      }, null, { timeout: 10000 });
+
+      // Wait briefly for Page 2 smooth scroll to settle, then select real rendered PDF text via Playwright mouse drag
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="2"] .textLayer span', { timeout: 10000 });
+      await page.waitForTimeout(350);
+      const targetBox = await page.evaluate(() => {
+        const spans = Array.from(document.querySelectorAll('.pdf-page-wrapper[data-page-number="2"] .textLayer span'))
+          .filter((s) => (s.textContent || '').trim().length >= 8);
+        const span = spans.find((s) => s.getBoundingClientRect().width >= 30) || spans[0];
+        if (!span) return null;
+        span.scrollIntoView({ behavior: 'instant', block: 'center' });
+        const r = span.getBoundingClientRect();
+        return { x: r.left, y: r.top, width: r.width, height: r.height, text: span.textContent };
+      });
+      await page.waitForTimeout(180);
+      assert.ok(targetBox && targetBox.width > 10, `Expected selectable Page 2 span with width > 10, got ${JSON.stringify(targetBox)}`);
+
+      await page.mouse.move(targetBox.x + 2, targetBox.y + targetBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(targetBox.x + Math.min(targetBox.width - 2, 120), targetBox.y + targetBox.height / 2, { steps: 6 });
+      await page.mouse.up();
+
+      try {
+        await page.waitForFunction(() => {
+          const mini = document.getElementById('selectionMiniBar');
+          const tt = document.getElementById('floatingTooltip');
+          return mini && !mini.classList.contains('hidden') && tt && tt.classList.contains('hidden');
+        }, null, { timeout: 8000 });
+      } catch (waitErr) {
+        const diag = await page.evaluate(() => ({
+          selText: window.getSelection()?.toString() || '',
+          miniClass: document.getElementById('selectionMiniBar')?.className || '',
+          ttClass: document.getElementById('floatingTooltip')?.className || '',
+          sbWord: document.getElementById('sbWordTitle')?.textContent || '',
+          sbHidden: document.getElementById('vocabSidebar')?.className || ''
+        }));
+        throw new Error(`${waitErr.message} | diag=${JSON.stringify(diag)}`);
+      }
+
+      // Save lookup -> bookmark turns amber, Saved (1) and Cards (1) update immediately
+      await page.click('#sbSaveBtn');
+      await page.waitForFunction(() => {
+        const btn = document.getElementById('sbSaveBtn');
+        return (
+          btn?.getAttribute('aria-pressed') === 'true' &&
+          btn?.classList.contains('text-amber-400') &&
+          document.getElementById('tabSavedCount')?.textContent === '1' &&
+          document.getElementById('tabCardsCount')?.textContent === '1'
+        );
+      }, null, { timeout: 5000 });
+
+      // Reload page and confirm Saved (1), Cards (1), Recent Lookups, and Page 2 restore cleanly
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForFunction(() => document.getElementById('tabSavedCount')?.textContent === '1', null, { timeout: 10000 });
+      const postReload = await page.evaluate(() => ({
+        tabSaved: document.getElementById('tabSavedCount')?.textContent,
+        tabCards: document.getElementById('tabCardsCount')?.textContent,
+        historyText: document.getElementById('recentHistoryList')?.textContent || ''
+      }));
+      assert.equal(postReload.tabSaved, '1');
+      assert.equal(postReload.tabCards, '1');
+      assert.ok(postReload.historyText.includes('স্বপ্নালু আলো'), 'Recent Lookups must persist post-QC translation across reload');
+
+      await page.click('#loadSampleBtn');
+      await page.waitForFunction(() => document.getElementById('pageNumberInput')?.value === '2', null, { timeout: 15000 });
+
+      // Verify Step 8 visual brand mark, inline SVG favicon, docked progress bar width, collapse/expand, & Tap ON/OFF
+      const uiAudit = await page.evaluate(() => {
+        const mark = document.getElementById('boipokaBrandMark');
+        const favicon = document.querySelector('link[rel="icon"]')?.getAttribute('href') || '';
+        const progressW = parseFloat(document.getElementById('readingProgressBar')?.style.width || '0');
+        const containerPb = parseFloat(window.getComputedStyle(document.getElementById('pdfPagesContainer')).paddingBottom || '0');
+        const tapBtn = document.getElementById('tapWordModeBtn');
+        return {
+          markW: mark?.getBoundingClientRect().width || 0,
+          markH: mark?.getBoundingClientRect().height || 0,
+          hasInlineSvgFavicon: favicon.startsWith('data:image/svg+xml'),
+          progressW,
+          containerPb,
+          tapPressed: tapBtn?.getAttribute('aria-pressed')
+        };
+      });
+      assert.equal(uiAudit.markW, 26);
+      assert.equal(uiAudit.markH, 26);
+      assert.equal(uiAudit.hasInlineSvgFavicon, true);
+      assert.ok(uiAudit.progressW > 50, `Progress bar width on page 2 of 3 should be >50% (got ${uiAudit.progressW}%)`);
+      assert.ok(uiAudit.containerPb >= 120, `pdfPagesContainer padding-bottom must be >=120px (got ${uiAudit.containerPb}px)`);
+
+      // Toggle Tap ON <-> OFF and verify unmistakable glowing emerald vs muted dark active states
+      const nextPressed = uiAudit.tapPressed === 'true' ? 'false' : 'true';
+      await page.click('#tapWordModeBtn');
+      const afterFirstToggle = await page.getAttribute('#tapWordModeBtn', 'aria-pressed');
+      assert.equal(afterFirstToggle, nextPressed);
+      const firstToggleClass = await page.getAttribute('#tapWordModeBtn', 'class');
+      assert.equal(firstToggleClass?.includes('bg-[#10B981]'), nextPressed === 'true');
+      await page.click('#tapWordModeBtn');
+      const afterSecondToggle = await page.getAttribute('#tapWordModeBtn', 'aria-pressed');
+      assert.equal(afterSecondToggle, uiAudit.tapPressed);
+
+      // Collapse capsule toolbar into ▲ Tools pill and restore it cleanly
+      await page.click('#collapseCapsuleBtn');
+      await page.waitForSelector('#restoreCapsuleBtn:not(.hidden)', { timeout: 5000 });
+      await page.click('#restoreCapsuleBtn');
+      await page.waitForFunction(
+        () => !document.getElementById('pdfSubToolbar')?.classList.contains('capsule-collapsed'),
+        null,
+        { timeout: 5000 }
+      );
+
+      // Step 8 Large PDF Virtualization Test: 255-page PDF at 174% zoom keeps <=5 canvases in DOM memory
+      const bigPdf = buildMultiPagePdf(255);
+      await page.locator('#pdfFileInput').setInputFiles({
+        name: 'long-book-255.pdf',
+        mimeType: 'application/pdf',
+        buffer: bigPdf
+      });
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="255"]', { timeout: 15000 });
+      await page.evaluate(() => {
+        const input = document.getElementById('pageNumberInput');
+        input.value = '175';
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="175"] canvas', { timeout: 10000 });
+      await page.waitForTimeout(300);
+
+      const canvasAudit = await page.evaluate(() => ({
+        activeCanvases: document.querySelectorAll('#pdfPagesContainer canvas').length,
+        pageVal: document.getElementById('pageNumberInput')?.value,
+        progressW: parseFloat(document.getElementById('readingProgressBar')?.style.width || '0')
+      }));
+      assert.ok(
+        canvasAudit.activeCanvases <= 5,
+        `Rapid jump in 255-page PDF must keep <=5 active canvases in DOM (got ${canvasAudit.activeCanvases})`
+      );
+      assert.equal(canvasAudit.pageVal, '175');
+      assert.ok(canvasAudit.progressW > 65 && canvasAudit.progressW < 72, `Progress bar at 175/255 should be ~68.6% (got ${canvasAudit.progressW}%)`);
+
+      assert.deepEqual(pageErrors, [], `Unexpected page errors in v10 E2E checklist: ${pageErrors.join('; ')}`);
+      await context.close();
+    });
+
+    await t.test('5. Neural Bangla TTS: voice persistence, 0.94x default, preview, Page AI audio & offline fallback', async () => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      const ttsRequests = [];
+      const ttsResponses = [];
+      await page.route('**/api/tts', async (route, req) => {
+        if (req.method() === 'POST') {
+          try {
+            ttsRequests.push(req.postDataJSON());
+          } catch {
+            ttsRequests.push({});
+          }
+        }
+        await route.continue();
+      });
+      page.on('response', (res) => {
+        if (res.url().endsWith('/api/tts') && res.request().method() === 'POST') {
+          ttsResponses.push({ status: res.status(), cache: res.headers()['x-tts-cache'] });
+        }
+      });
+
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
+
+      // 1. Open Settings -> default voice bn-BD-NabanitaNeural & default speed 0.94 (Natural)
+      await page.click('#desktopWorkspaceMenuBtn');
+      await page.waitForSelector('#workspaceMenuPopover:not(.hidden)');
+      await page.click('#openSettingsBtn');
+      await page.waitForSelector('#settingsModal:not(.hidden)');
+
+      const defaults = await page.evaluate(() => ({
+        voice: document.getElementById('bnVoiceSelect')?.value,
+        speed: document.getElementById('bnSpeedSelect')?.value
+      }));
+      assert.equal(defaults.voice, 'bn-BD-NabanitaNeural');
+      assert.equal(defaults.speed, '0.94');
+
+      // 2. Switch to Pradeep, click Preview, verify POST /api/tts rate=-6%, and verify persistence across reload
+      await page.selectOption('#bnVoiceSelect', 'bn-BD-PradeepNeural');
+      await page.click('#testBnAudioBtn');
+      await page.waitForSelector('#bnAudioTestStatus:not(.hidden)', { timeout: 5000 });
+      assert.ok(
+        ttsRequests.some((r) => r.voice === 'bn-BD-PradeepNeural' && r.rate === '-6%' && r.text?.includes('বইপোকা')),
+        `Preview should dispatch PradeepNeural at -6% rate (saw: ${JSON.stringify(ttsRequests)})`
+      );
+
+      await page.click('#saveSettingsBtn');
+      await page.waitForSelector('#settingsModal', { state: 'hidden', timeout: 5000 });
+
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
+      await page.click('#desktopWorkspaceMenuBtn');
+      await page.click('#openSettingsBtn');
+      const reloadedVoice = await page.locator('#bnVoiceSelect').inputValue();
+      assert.equal(reloadedVoice, 'bn-BD-PradeepNeural', 'Selected Bengali neural voice must persist across page reload');
+      await page.click('#closeSettingsBtn');
+
+      // 3. Replay identical preview line -> backend serves X-TTS-Cache: HIT
+      await page.click('#desktopWorkspaceMenuBtn');
+      await page.click('#openSettingsBtn');
+      await page.click('#testBnAudioBtn');
+      await page.waitForTimeout(250);
+      await page.click('#closeSettingsBtn');
+      assert.ok(ttsResponses.some((r) => r.cache === 'HIT'), 'Identical replay must hit backend SHA-256 LRU cache');
+
+      // 4. Load Sample Book, run Page AI translate, trigger audio, and flip page -> audio stops cleanly
+      await page.click('#loadSampleBtn');
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] canvas', { timeout: 15000 });
+      await page.click('#subTranslatePageBtn');
+      await page.waitForSelector('[data-page-ui-action="toggle-page-audio"]', { timeout: 15000 });
+      await page.click('[data-page-ui-action="toggle-page-audio"]');
+      await page.waitForTimeout(150);
+      await page.click('#nextPageBtn');
+      await page.waitForTimeout(100);
+      const transportAfterPageFlip = await page.evaluate(
+        () => document.querySelector('[data-audio-transport="page-translate"]')?.classList.contains('hidden') ?? true
+      );
+      assert.equal(transportAfterPageFlip, true, 'Flipping pages must cancel active Page AI audio');
+
+      // 5. Simulate offline /api/tts -> 503 -> triggers graceful browser fallback toast without crashing
+      await page.unroute('**/api/tts');
+      await page.route('**/api/tts', async (route) => {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: false, code: 'TTS_OFFLINE_OR_UNREACHABLE', error: 'Offline' })
+        });
+      });
+      await page.click('[data-page-ui-action="toggle-page-audio"]');
+      await page.waitForFunction(
+        () => (document.getElementById('toastMessage')?.textContent || '').includes('Neural voice offline'),
+        null,
+        { timeout: 5000 }
+      );
+
+      assert.deepEqual(pageErrors, [], `Unexpected page errors in Neural TTS E2E test: ${pageErrors.join('; ')}`);
       await context.close();
     });
   } finally {

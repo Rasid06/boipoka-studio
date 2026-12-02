@@ -16,12 +16,16 @@ export const database = {
     return indexedDBManager.get(IDB_STORES.PDF_METADATA, documentId);
   },
 
-  async saveReadingProgress(documentId, pageNum, fileName = '') {
+  async saveReadingProgress(documentId, pageNum, fileName = '', scale = null) {
     if (!documentId) return false;
+    const prev = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, documentId);
+    const resolvedScale = Number.isFinite(Number(scale)) && Number(scale) > 0
+      ? Number(scale)
+      : (prev?.scale ?? null);
     return indexedDBManager.put(
       IDB_STORES.READING_PROGRESS,
       documentId,
-      { documentId, fileName, pageNum, updatedAt: Date.now() },
+      { documentId, fileName, pageNum, scale: resolvedScale, updatedAt: Date.now() },
       { maxEntries: 200, extraFields: { documentId } }
     );
   },
@@ -30,6 +34,69 @@ export const database = {
     if (!documentId) return 1;
     const rec = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, documentId);
     return rec?.pageNum || 1;
+  },
+
+  async getReadingProgressRecord(documentId) {
+    if (!documentId) return { pageNum: 1, scale: null };
+    const rec = await indexedDBManager.get(IDB_STORES.READING_PROGRESS, documentId);
+    return {
+      pageNum: rec?.pageNum || 1,
+      scale: Number.isFinite(Number(rec?.scale)) && Number(rec?.scale) > 0 ? Number(rec.scale) : null
+    };
+  },
+
+  async saveHistory(history = []) {
+    const clean = Array.isArray(history) ? history.slice(0, 25) : [];
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('boipoka_v10_history', JSON.stringify(clean));
+      }
+    } catch {
+      // Ignore quota exceeded on localStorage; IDB still persists
+    }
+    return indexedDBManager.put(IDB_STORES.USER_PREFERENCES, 'recent_lookups_v10', clean);
+  },
+
+  async getHistory() {
+    const fromIdb = await indexedDBManager.get(IDB_STORES.USER_PREFERENCES, 'recent_lookups_v10');
+    if (Array.isArray(fromIdb) && fromIdb.length > 0) return fromIdb;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem('boipoka_v10_history');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      }
+    } catch {
+      // Ignore corrupt localStorage
+    }
+    return [];
+  },
+
+  async saveFlashcardState(cardState = {}) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('boipoka_v10_flashcards', JSON.stringify(cardState));
+      }
+    } catch {
+      // Ignore quota error
+    }
+    return indexedDBManager.put(IDB_STORES.USER_PREFERENCES, 'flashcard_state_v10', cardState);
+  },
+
+  async getFlashcardState() {
+    const fromIdb = await indexedDBManager.get(IDB_STORES.USER_PREFERENCES, 'flashcard_state_v10');
+    if (fromIdb && typeof fromIdb === 'object') return fromIdb;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem('boipoka_v10_flashcards');
+        if (raw) return JSON.parse(raw);
+      }
+    } catch {
+      // Ignore
+    }
+    return null;
   },
 
   async getAllPdfMetadata() {

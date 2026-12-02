@@ -19,6 +19,7 @@ import { appUI } from './ui/appUI.js';
 import { languageUI } from './ui/languageUI.js';
 import { qualityUI } from './ui/qualityUI.js';
 import { settingsUI } from './ui/settingsUI.js';
+import { translationUI } from './ui/translationUI.js';
 import { audioPlayer } from './utils/audioPlayer.js';
 import { perfMonitor } from './utils/performance.js';
 
@@ -39,10 +40,31 @@ async function hydrateAsyncData() {
     const savedWords = await database.getAllWordbookEntries();
     if (Array.isArray(savedWords) && savedWords.length > 0) {
       state.savedWords = savedWords;
-      appUI.resetFlashcardOrder();
+      appUI.resetFlashcardOrder(false);
       appUI.renderSavedWords();
-      appUI.renderFlashcards();
+      translationUI.syncSaveButtonsState();
     }
+
+    const savedHistory = await database.getHistory();
+    if (Array.isArray(savedHistory) && savedHistory.length > 0) {
+      state.history = savedHistory;
+      translationUI.renderRecentHistory();
+    }
+
+    const savedFlashcard = await database.getFlashcardState();
+    const { deck } = appUI._getActiveDeck();
+    if (savedFlashcard && savedFlashcard.deckLength === deck.length) {
+      if (
+        Array.isArray(savedFlashcard.flashcardDeckOrder) &&
+        savedFlashcard.flashcardDeckOrder.length === deck.length
+      ) {
+        state.flashcardDeckOrder = savedFlashcard.flashcardDeckOrder;
+      }
+      if (Number.isInteger(savedFlashcard.flashcardIdx)) {
+        state.flashcardIdx = Math.max(0, Math.min(deck.length - 1, savedFlashcard.flashcardIdx));
+      }
+    }
+    appUI.renderFlashcards();
 
     if (
       migrationStatus?.status === 'completed' &&

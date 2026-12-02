@@ -19,8 +19,8 @@ export const DEFAULT_USER_SETTINGS = {
   customModel: '',
   theme: 'light',
   bnFontSize: 16,
-  bnVoicePref: 'auto',
-  bnSpeed: 1.0,
+  bnVoicePref: 'bn-BD-NabanitaNeural',
+  bnSpeed: 0.94,
   bnAutoPlay: false,
   backendBaseUrl: '/api'
 };
@@ -61,11 +61,12 @@ export function detectDeviceCapabilities() {
     isMobile,
     screenWidth: width,
     maxConcurrentRenders: tier === 'low' ? 1 : 2,
-    canvasWindowRadius: tier === 'low' ? 2 : tier === 'mid' ? 4 : 5,
+    canvasWindowRadius: tier === 'low' ? 1 : 2,
+    maxActiveCanvases: 5,
     maxDpr: Math.min(4.0, Math.max(nativeDpr, isMobile ? 2.5 : 1.5)),
     ocrScale: tier === 'low' ? 1.35 : tier === 'mid' ? 1.65 : 2.0,
     ocrBatchSize: tier === 'low' ? 1 : 2,
-    rootMarginPx: tier === 'low' ? 260 : 450
+    rootMarginPx: 800
   };
 }
 

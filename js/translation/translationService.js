@@ -125,7 +125,26 @@ export function lookupOfflineDictionary(word, sourceLanguage, targetLanguage) {
   return null;
 }
 
+function extractPartialJsonField(raw, fieldName = 'translatedText') {
+  const m = String(raw || '').match(new RegExp(`"${fieldName}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`));
+  if (!m) return '';
+  return m[1]
+    .replace(/\\n/g, '\n')
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
 export class TranslationService {
+  _buildOcrLiteraryPromptGuidance(canonTgt, bookTitle = '') {
+    const bookCtx = bookTitle ? `Current book/document: "${bookTitle}". ` : '';
+    return `${bookCtx}CRITICAL OCR & LITERARY RULES:
+1) Silently repair obvious PDF extraction or OCR typos using surrounding narrative context (e.g., proper nouns, broken diacritics, misread letters, "Bran" for "Iran" in a story set in Herat/Afghanistan, "fa9ade" for "façade", "2. o Jalil" for "To Jalil", split apostrophes) before translating into natural literary ${canonTgt}. Never output raw gibberish or OCR typos.
+2) Use ONE consistent ${canonTgt} spelling for every character and place name across the entire passage (never mix variants like মারিয়াম/মরিয়ম or হেরাট/হেরাত).
+3) Maintain consistent ${canonTgt} honorifics, tone, and verb endings per character across sentences (e.g., consistently respectful ছিলেন/বলতেন for respected elders, rather than drifting between ছিল and ছিলেন).
+4) Render idioms and concrete nouns naturally in context (e.g., braids -> বেণি, not খোঁপা) and keep culturally meaningful loanwords (kolba, harami, dil, kinchini, shahnai, dohol) in natural Bangla prose where fitting, explaining them briefly in nuanceNote only when helpful.`;
+  }
+
   async translateWordWithAi({
     word,
     sourceLanguage,
@@ -141,9 +160,10 @@ export class TranslationService {
     const srcName = getLanguageDisplayName(canonSrc, true);
     const tgtName = getLanguageDisplayName(canonTgt, true);
     const guidance = buildProfileInstructions(profile, literaryStyle, canonTgt, simplify);
+    const ocrRules = this._buildOcrLiteraryPromptGuidance(canonTgt, contextInfo?.documentTitle);
 
     const { data, latencyMs, model, provider } = await aiProvider.generateStructured({
-      systemInstruction: `You are an expert literary translator and bilingual dictionary editor for ${srcName} (${canonSrc}) -> ${tgtName} (${canonTgt}). ${guidance}`,
+      systemInstruction: `You are an expert literary translator and bilingual dictionary editor for ${srcName} (${canonSrc}) -> ${tgtName} (${canonTgt}). ${guidance}\n${ocrRules}`,
       userPrompt: `Explain and translate the word "${word}" from ${srcName} [${canonSrc}] into natural ${tgtName} [${canonTgt}].
 ${contextInfo.formattedContext ? `Context:\n${contextInfo.formattedContext}\n` : ''}
 Return valid JSON with:
@@ -195,6 +215,7 @@ Return valid JSON with:
     const canonTgt = canonicalizeLanguageTag(targetLanguage);
     const tgtName = getLanguageDisplayName(canonTgt, true);
     const guidance = buildProfileInstructions(profile, literaryStyle, canonTgt, simplify);
+    const ocrRules = this._buildOcrLiteraryPromptGuidance(canonTgt, contextInfo?.documentTitle);
 
     const segments =
       sourceLanguage === LANGUAGE_CODES.MIXED
@@ -223,16 +244,16 @@ Return valid JSON with:
       for (let i = 0; i < chunks.length; i++) {
         const chunk = chunks[i];
         const srcLabel = getLanguageDisplayName(segLang, true);
-        const { data, latencyMs, model, provider } = await aiProvider.generateStructured({
-          systemInstruction: `You are an acclaimed literary translator translating from ${srcLabel} (${segLang}) into ${tgtName} (${canonTgt}). ${guidance}`,
-          userPrompt: `Translate the following ${srcLabel} excerpt into natural, accurate ${tgtName} [${canonTgt}]. Preserve names, numbers, dates, formatting, and meaning without inventing, omitting, or summarizing content.
+        const reqPayload = {
+          systemInstruction: `You are an acclaimed literary translator translating from ${srcLabel} (${segLang}) into ${tgtName} (${canonTgt}). ${guidance}\n${ocrRules}`,
+          userPrompt: `Translate the following ${srcLabel} excerpt into natural, accurate ${tgtName} [${canonTgt}]. Preserve formatting and meaning without inventing or summarizing content. Ensure consistent character spellings and honorifics across every sentence.
 ${i === 0 && contextInfo.formattedContext ? `Context & Glossary:\n${contextInfo.formattedContext}\n` : ''}
 Excerpt:
 "${chunk}"
 
 Return valid JSON with:
 - "translatedText": Natural translation strictly in ${tgtName} [${canonTgt}].
-- "nuanceNote": Short 1-line note in ${tgtName} on any idiom or cultural expression (or empty string).`,
+- "nuanceNote": Short 1-line note in ${tgtName} explaining only terms/expressions actually used in your translatedText (or empty string).`,
           responseSchema: {
             type: 'OBJECT',
             properties: {
@@ -242,8 +263,26 @@ Return valid JSON with:
             required: ['translatedText']
           },
           signal
-        });
+        };
 
+        let res;
+        if (typeof onPartial === 'function' && typeof aiProvider.generateStructuredStream === 'function') {
+          let lastEmitTs = 0;
+          res = await aiProvider.generateStructuredStream(reqPayload, (rawAcc) => {
+            const now = Date.now();
+            if (now - lastEmitTs < 80) return;
+            const partialVal = extractPartialJsonField(rawAcc, 'translatedText');
+            if (partialVal) {
+              lastEmitTs = now;
+              const prefix = translatedSegments.length ? `${translatedSegments.join(' ')} ` : '';
+              onPartial(`${prefix}${partialVal}`);
+            }
+          });
+        } else {
+          res = await aiProvider.generateStructured(reqPayload);
+        }
+
+        const { data, latencyMs, model, provider } = res;
         totalLatency += latencyMs || 0;
         usedModel = model || usedModel;
         usedProvider = provider || usedProvider;

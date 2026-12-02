@@ -6,6 +6,8 @@
 import { canonicalizeLanguageTag, getRegistryEntry } from '../config/languageRegistry.js';
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
+import { banglaNeuralPlayer } from './banglaNeuralPlayer.js';
+import { prepareBanglaForTTS } from './banglaTtsPrep.js';
 
 export function matchSpeechSynthesisVoice(voices = [], canonicalTag = 'en') {
   if (!Array.isArray(voices) || voices.length === 0) return null;
@@ -163,14 +165,45 @@ class AudioPlayer {
       this._internal.preloadedAudioEl = null;
       this._internal.preloadedChunkIdx = -1;
     }
-    stateManager.getState().audioState = {
-      isPlaying: false,
-      activeId: null,
-      engine: null,
-      currentChunk: 0,
-      totalChunks: 0
-    };
-    eventBus.emit('audio:stateChanged', stateManager.getState().audioState);
+    banglaNeuralPlayer.stop();
+  }
+
+  pause() {
+    if (banglaNeuralPlayer._audioEl) return banglaNeuralPlayer.pause();
+    if (typeof window !== 'undefined' && window.speechSynthesis?.speaking) {
+      window.speechSynthesis.pause();
+      stateManager.getState().audioState.isPaused = true;
+      eventBus.emit('audio:stateChanged', stateManager.getState().audioState);
+      return true;
+    }
+    return false;
+  }
+
+  resume() {
+    if (banglaNeuralPlayer._audioEl) return banglaNeuralPlayer.resume();
+    if (typeof window !== 'undefined' && window.speechSynthesis?.paused) {
+      window.speechSynthesis.resume();
+      stateManager.getState().audioState.isPaused = false;
+      eventBus.emit('audio:stateChanged', stateManager.getState().audioState);
+      return true;
+    }
+    return false;
+  }
+
+  togglePauseResume() {
+    return banglaNeuralPlayer._audioEl
+      ? banglaNeuralPlayer.togglePauseResume()
+      : stateManager.getState().audioState?.isPaused
+        ? this.resume()
+        : this.pause();
+  }
+
+  skipNext() {
+    return banglaNeuralPlayer.skipNext();
+  }
+
+  skipPrev() {
+    return banglaNeuralPlayer.skipPrev();
   }
 
   speakEnglish(text, options = {}) {
@@ -283,28 +316,36 @@ class AudioPlayer {
   }
 
   speakBangla(text, options = {}) {
-    const chunks = this.chunkText(text, 165);
+    const chunks = prepareBanglaForTTS(text);
     if (chunks.length === 0) {
       eventBus.emit('toast', 'No Bangla text to play');
       return;
     }
 
-    this.stop();
+    const fallbackHandler = (remainingChunks, startIdx, opts) =>
+      this._speakBanglaSpeechSynthesisFallback(remainingChunks, startIdx, opts);
+
+    return banglaNeuralPlayer.play(text, options, fallbackHandler);
+  }
+
+  _speakBanglaSpeechSynthesisFallback(chunks = [], startIdx = 0, options = {}) {
+    if (!chunks.length || typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
+      this.stop();
+      return false;
+    }
+
     const state = stateManager.getState();
-    const sessionId = this._internal.sessionId;
-    const rate = Number(options.rateOverride || state.bnSpeed) || 1.0;
+    const sessionId = ++this._internal.sessionId;
+    const rate = Number(options.rateOverride || state.bnSpeed) || 0.94;
     const selectedVoice = this.resolveBanglaVoice();
-    const useCloud =
-      state.bnVoicePref === 'cloud' ||
-      !selectedVoice ||
-      typeof window === 'undefined' ||
-      typeof window.speechSynthesis === 'undefined';
 
     state.audioState = {
       isPlaying: true,
+      isLoading: false,
+      isPaused: false,
       activeId: options.id || 'generic-bn',
-      engine: useCloud ? 'Cloud Bangla TTS' : `${selectedVoice.name} (${selectedVoice.lang})`,
-      currentChunk: 1,
+      engine: selectedVoice ? `Browser Fallback • ${selectedVoice.name}` : 'Browser Fallback (SpeechSynthesis)',
+      currentChunk: startIdx + 1,
       totalChunks: chunks.length
     };
     eventBus.emit('audio:stateChanged', state.audioState);
@@ -312,101 +353,6 @@ class AudioPlayer {
     if (typeof options.onEngineResolved === 'function') {
       options.onEngineResolved(state.audioState.engine);
     }
-
-    const buildCloudCandidates = (chunkText) => {
-      const candidates = [];
-      const base = (state.backendBaseUrl || '/api').replace(/\/+$/, '');
-      if (state.backendStatus?.available) {
-        candidates.push(`${base}/tts?lang=bn&q=${encodeURIComponent(chunkText)}`);
-      }
-      candidates.push(
-        `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=bn&q=${encodeURIComponent(chunkText)}`,
-        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=${encodeURIComponent(chunkText)}`
-      );
-      return candidates;
-    };
-
-    const createAudioEl = (url) => {
-      const audio = new Audio(url);
-      try {
-        audio.referrerPolicy = 'no-referrer';
-        audio.setAttribute('referrerpolicy', 'no-referrer');
-      } catch {
-        // Ignore on browsers that do not expose referrerPolicy on Audio
-      }
-      audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
-      return audio;
-    };
-
-    const preloadNextCloud = (nextIdx) => {
-      if (nextIdx >= chunks.length || sessionId !== this._internal.sessionId) return;
-      try {
-        const urls = buildCloudCandidates(chunks[nextIdx]);
-        const nextAudio = createAudioEl(urls[0]);
-        nextAudio.preload = 'auto';
-        this._internal.preloadedAudioEl = nextAudio;
-        this._internal.preloadedChunkIdx = nextIdx;
-      } catch {
-        this._internal.preloadedAudioEl = null;
-        this._internal.preloadedChunkIdx = -1;
-      }
-    };
-
-    const playCloudChunk = (idx, candidateIdx = 0) => {
-      if (sessionId !== this._internal.sessionId) return;
-      if (idx >= chunks.length) {
-        this.stop();
-        if (typeof options.onDone === 'function') options.onDone();
-        return;
-      }
-
-      state.audioState.currentChunk = idx + 1;
-      eventBus.emit('audio:stateChanged', state.audioState);
-
-      const candidates = buildCloudCandidates(chunks[idx]);
-      if (candidateIdx >= candidates.length) {
-        this.stop();
-        eventBus.emit('toast', {
-          message: 'Bangla TTS unavailable (check internet, restart backend, or install a Bengali OS voice).',
-          type: 'error'
-        });
-        return;
-      }
-
-      let audio;
-      if (candidateIdx === 0 && this._internal.preloadedAudioEl && this._internal.preloadedChunkIdx === idx) {
-        audio = this._internal.preloadedAudioEl;
-        this._internal.preloadedAudioEl = null;
-        this._internal.preloadedChunkIdx = -1;
-        audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
-      } else {
-        audio = createAudioEl(candidates[candidateIdx]);
-      }
-      this._internal.currentAudioEl = audio;
-      if (candidateIdx === 0) preloadNextCloud(idx + 1);
-
-      audio.onended = () => {
-        if (sessionId === this._internal.sessionId) playCloudChunk(idx + 1, 0);
-      };
-      audio.onerror = () => {
-        if (sessionId === this._internal.sessionId) {
-          playCloudChunk(idx, candidateIdx + 1);
-        }
-      };
-
-      const p = audio.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch((err) => {
-          if (sessionId !== this._internal.sessionId) return;
-          if (err?.name === 'NotAllowedError') {
-            this.stop();
-            eventBus.emit('toast', { message: 'Audio playback blocked by browser autoplay policy.', type: 'error' });
-          } else {
-            playCloudChunk(idx, candidateIdx + 1);
-          }
-        });
-      }
-    };
 
     const playNativeChunk = (idx) => {
       if (sessionId !== this._internal.sessionId) return;
@@ -420,8 +366,8 @@ class AudioPlayer {
       eventBus.emit('audio:stateChanged', state.audioState);
 
       const utter = new SpeechSynthesisUtterance(chunks[idx]);
-      utter.voice = selectedVoice;
-      utter.lang = selectedVoice.lang || 'bn-BD';
+      if (selectedVoice) utter.voice = selectedVoice;
+      utter.lang = selectedVoice?.lang || 'bn-BD';
       utter.rate = Math.max(0.5, Math.min(2.0, rate));
 
       utter.onend = () => {
@@ -430,37 +376,33 @@ class AudioPlayer {
       utter.onerror = (ev) => {
         if (sessionId !== this._internal.sessionId) return;
         if (ev.error === 'canceled' || ev.error === 'interrupted') return;
-        state.audioState.engine = 'Cloud Bangla TTS (Auto-Fallback)';
-        playCloudChunk(idx);
+        this.stop();
       };
 
       try {
         window.speechSynthesis.speak(utter);
       } catch {
-        playCloudChunk(idx);
+        this.stop();
       }
     };
 
-    if (useCloud) {
-      playCloudChunk(0);
-    } else {
-      this._internal.keepAliveTimer = setInterval(() => {
-        if (sessionId !== this._internal.sessionId) {
-          clearInterval(this._internal.keepAliveTimer);
-          this._internal.keepAliveTimer = null;
-          return;
+    this._internal.keepAliveTimer = setInterval(() => {
+      if (sessionId !== this._internal.sessionId) {
+        clearInterval(this._internal.keepAliveTimer);
+        this._internal.keepAliveTimer = null;
+        return;
+      }
+      if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        try {
+          window.speechSynthesis.pause();
+          window.speechSynthesis.resume();
+        } catch {
+          // Ignore
         }
-        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-          try {
-            window.speechSynthesis.pause();
-            window.speechSynthesis.resume();
-          } catch {
-            // Ignore
-          }
-        }
-      }, 10000);
-      playNativeChunk(0);
-    }
+      }
+    }, 10000);
+    playNativeChunk(startIdx);
+    return true;
   }
 
   toggleBangla(text, options = {}) {

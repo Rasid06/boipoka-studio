@@ -11,6 +11,7 @@ import {
   isSupportedLanguageChoice
 } from '../config/languageRegistry.js';
 import { isVerifiedTraineddata } from '../ocr/ocrCapabilityMatrix.js';
+import { DEFAULT_BANGLA_NEURAL_VOICE, NEURAL_BANGLA_VOICES, VOICE_PREF_STORAGE_KEY } from '../utils/banglaNeuralPlayer.js';
 import { normalizeModelId, safeStorageGet, safeStorageSet } from '../utils/helpers.js';
 import { IDB_STORES, indexedDBManager } from './indexedDBManager.js';
 
@@ -94,7 +95,11 @@ export function sanitizePreferences(raw = {}) {
       ? raw.theme || raw.paperTheme
       : DEFAULT_USER_SETTINGS.theme,
     bnFontSize: Math.max(13, Math.min(24, Number(raw.bnFontSize) || DEFAULT_USER_SETTINGS.bnFontSize)),
-    bnVoicePref: String(raw.bnVoicePref || DEFAULT_USER_SETTINGS.bnVoicePref),
+    bnVoicePref: NEURAL_BANGLA_VOICES.some((v) => v.id === raw.bnVoicePref)
+      ? raw.bnVoicePref
+      : NEURAL_BANGLA_VOICES.some((v) => v.id === safeStorageGet(VOICE_PREF_STORAGE_KEY))
+        ? safeStorageGet(VOICE_PREF_STORAGE_KEY)
+        : DEFAULT_BANGLA_NEURAL_VOICE,
     bnSpeed: Math.max(0.5, Math.min(2.0, Number(raw.bnSpeed) || DEFAULT_USER_SETTINGS.bnSpeed)),
     bnAutoPlay: Boolean(raw.bnAutoPlay),
     backendBaseUrl: String(raw.backendBaseUrl || DEFAULT_USER_SETTINGS.backendBaseUrl).replace(/\/+$/, '') || '/api'

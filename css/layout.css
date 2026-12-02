@@ -1,14 +1,26 @@
+/* PDF Reader Viewport Safe Scroll Zone & Page Card Depth */
+#readerViewport {
+  background-color: #111214;
+  scroll-padding-top: 16px;
+  scroll-padding-bottom: 120px;
+}
+
+#pdfPagesContainer {
+  padding-bottom: 120px;
+}
+
 /* PDF.js Page Wrapper & Selectable TextLayer */
 .pdf-page-wrapper {
   position: relative;
-  margin: 0 auto 28px auto;
-  box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.56), 0 4px 16px -2px rgba(0, 0, 0, 0.34);
+  margin: 0 auto 32px auto;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 22px 52px -12px rgba(0, 0, 0, 0.65), 0 4px 18px -2px rgba(0, 0, 0, 0.36);
   border-radius: 10px;
   overflow: hidden;
   background-color: #faf9f6;
   contain: layout style paint;
   will-change: transform;
-  transition: filter 0.22s ease, background-color 0.22s ease;
+  transition: filter 0.22s ease, background-color 0.22s ease, border-color 0.22s ease;
 }
 
 .pdf-page-wrapper canvas {

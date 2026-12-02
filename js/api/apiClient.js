@@ -34,18 +34,46 @@ export class ApiClient {
 
   /**
    * Checks backend health with retry + backoff for Render free-tier cold starts (30-60s).
-   * Emits "Waking up backend server..." while retrying transient wake-up failures.
+   * Pings /health (when same-origin /api base) and emits "Waking up AI server..." if >2.5s elapses.
    */
   async checkHealth(options = {}) {
     const state = stateManager.getState();
-    const url = `${this.getBaseUrl()}/health`;
+    const base = this.getBaseUrl();
+    const url = options.healthUrl || (base === '/api' ? '/health' : `${base}/health`);
     const attemptTimeouts = Array.isArray(options.attemptTimeoutsMs) && options.attemptTimeoutsMs.length > 0
       ? options.attemptTimeoutsMs
       : DEFAULT_HEALTH_ATTEMPT_TIMEOUTS_MS;
     const retryDelays = Array.isArray(options.retryDelaysMs)
       ? options.retryDelaysMs
       : DEFAULT_HEALTH_RETRY_DELAYS_MS;
+    const wakingDelayMs = Number(options.wakingBannerDelayMs ?? 2500);
     const fetchFn = options.fetchFn || globalThis.fetch;
+
+    let wakingTimer = null;
+    const scheduleWakingBanner = () => {
+      if (wakingTimer || wakingDelayMs <= 0) return;
+      wakingTimer = setTimeout(() => {
+        if (!state.backendStatus?.available) {
+          state.backendStatus = {
+            available: null,
+            waking: true,
+            configured: false,
+            provider: state.backendStatus?.provider || 'gemini',
+            defaultModel: state.model,
+            message: 'Waking up AI server...'
+          };
+          eventBus.emit('backend:status', state.backendStatus);
+        }
+      }, wakingDelayMs);
+    };
+    const clearWakingTimer = () => {
+      if (wakingTimer) {
+        clearTimeout(wakingTimer);
+        wakingTimer = null;
+      }
+    };
+
+    scheduleWakingBanner();
 
     for (let i = 0; i < attemptTimeouts.length; i++) {
       const timeoutMs = attemptTimeouts[i];
@@ -68,7 +96,7 @@ export class ApiClient {
               configured: false,
               provider: state.backendStatus?.provider || 'gemini',
               defaultModel: state.model,
-              message: 'Waking up backend server...'
+              message: 'Waking up AI server...'
             };
             eventBus.emit('backend:status', state.backendStatus);
             await waitMs(retryDelays[Math.min(i, retryDelays.length - 1)] ?? 1000);
@@ -77,6 +105,7 @@ export class ApiClient {
           throw new Error(`HTTP ${res.status}`);
         }
 
+        clearWakingTimer();
         const data = await res.json();
         state.backendStatus = {
           available: true,
@@ -101,7 +130,7 @@ export class ApiClient {
             configured: false,
             provider: state.backendStatus?.provider || 'gemini',
             defaultModel: state.model,
-            message: 'Waking up backend server...'
+            message: 'Waking up AI server...'
           };
           eventBus.emit('backend:status', state.backendStatus);
           await waitMs(retryDelays[Math.min(i, retryDelays.length - 1)] ?? 1000);
@@ -110,6 +139,7 @@ export class ApiClient {
       }
     }
 
+    clearWakingTimer();
     state.backendStatus = {
       available: false,
       waking: false,
@@ -128,23 +158,24 @@ export class ApiClient {
   }
 
   async testConnection(model) {
-    return this._postOrGet('/ai/test', 'POST', { model });
+    return this._postOrGet('/ai/test', 'POST', { model }, null, { maxRetries: 1 });
   }
 
   async generate(payload, signal = null) {
     return this._postOrGet('/ai/generate', 'POST', payload, signal);
   }
 
-  async _postOrGet(path, method = 'POST', body = null, signal = null) {
-    const url = `${this.getBaseUrl()}${path}`;
+  /**
+   * Stream progressive SSE chunks from /api/ai/stream, falling back cleanly to /api/ai/generate if unsupported.
+   */
+  async streamGenerate(payload, onChunk = null, signal = null) {
+    const url = `${this.getBaseUrl()}/ai/stream`;
     const opts = {
-      method,
+      method: 'POST',
       credentials: this._getCredentialsMode(),
-      headers: { 'Content-Type': 'application/json' }
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
     };
-    if (body !== null && method !== 'GET') {
-      opts.body = JSON.stringify(body);
-    }
     if (signal) opts.signal = signal;
 
     const startTs = performance.now();
@@ -153,54 +184,177 @@ export class ApiClient {
       response = await fetch(url, opts);
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
-      perfMonitor.recordError();
-      const appErr = new AppError({
-        category: ERROR_CATEGORIES.BACKEND_UNAVAILABLE,
-        code: 'BACKEND_UNAVAILABLE',
-        httpStatus: 0,
-        message: 'Unable to reach BoiPoka backend API proxy.',
-        userMessage: 'Backend API server is unreachable or waking up. Retry shortly or switch to Instant mode.',
-        fixHint: buildDiagnosticHint(0, 'BACKEND_UNAVAILABLE', '')
-      });
-      errorHandler.record(appErr, path);
-      throw appErr;
+      return this.generate(payload, signal);
     }
 
-    const latencyMs = Math.round(performance.now() - startTs);
-    let parsed = null;
-    try {
-      parsed = await response.json();
-    } catch {
-      parsed = null;
+    if (response.status === 404 || response.status === 405 || !response.body || typeof response.body.getReader !== 'function') {
+      return this.generate(payload, signal);
     }
 
     if (!response.ok) {
-      perfMonitor.recordError();
+      let parsed = null;
+      try {
+        parsed = await response.json();
+      } catch {
+        parsed = null;
+      }
+      if (response.status >= 502 && response.status <= 504) {
+        return this.generate(payload, signal);
+      }
       const errCode = parsed?.code || 'API_ERROR';
-      const errMsg = parsed?.error || parsed?.message || `Backend request failed (HTTP ${response.status})`;
-      const category =
-        response.status === 429
-          ? ERROR_CATEGORIES.API_RATE_LIMIT
-          : errCode === 'BACKEND_NOT_CONFIGURED' || response.status === 503
-            ? ERROR_CATEGORIES.BACKEND_UNAVAILABLE
-            : ERROR_CATEGORIES.API_ERROR;
-
+      const errMsg = parsed?.error || `Backend stream request failed (HTTP ${response.status})`;
       const appErr = new AppError({
-        category,
+        category: response.status === 429 ? ERROR_CATEGORIES.API_RATE_LIMIT : ERROR_CATEGORIES.API_ERROR,
         code: errCode,
         httpStatus: response.status,
         message: errMsg,
         userMessage: errMsg,
-        fixHint: parsed?.fixHint || buildDiagnosticHint(response.status, errCode, errMsg)
+        fixHint: buildDiagnosticHint(response.status, errCode, errMsg)
       });
-      errorHandler.record(appErr, path);
+      errorHandler.record(appErr, '/ai/stream');
       throw appErr;
     }
 
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let sseBuf = '';
+    let accumulated = '';
+    let finalMeta = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseBuf += decoder.decode(value, { stream: true });
+      const lines = sseBuf.split(/\r?\n/);
+      sseBuf = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const jsonStr = trimmed.slice(5).trim();
+        if (!jsonStr) continue;
+        try {
+          const evt = JSON.parse(jsonStr);
+          if (evt.delta) {
+            accumulated += evt.delta;
+            if (typeof onChunk === 'function') onChunk(accumulated, evt.delta);
+          }
+          if (evt.done) {
+            if (!evt.ok) {
+              const status = evt.status || 503;
+              const code = evt.code || 'UPSTREAM_ERROR';
+              const msg = evt.error || 'AI streaming request failed.';
+              const streamErr = new AppError({
+                category: status === 429 ? ERROR_CATEGORIES.API_RATE_LIMIT : status >= 500 ? ERROR_CATEGORIES.BACKEND_UNAVAILABLE : ERROR_CATEGORIES.API_ERROR,
+                code,
+                httpStatus: status,
+                message: msg,
+                userMessage: msg,
+                fixHint: buildDiagnosticHint(status, code, msg)
+              });
+              errorHandler.record(streamErr, '/ai/stream');
+              throw streamErr;
+            }
+            finalMeta = evt;
+          }
+        } catch (parseErr) {
+          if (parseErr instanceof AppError) throw parseErr;
+        }
+      }
+    }
+
     return {
-      ...(parsed || {}),
-      latencyMs: parsed?.latencyMs ?? latencyMs
+      ok: true,
+      provider: finalMeta?.provider || 'gemini',
+      model: finalMeta?.model || payload.model,
+      latencyMs: finalMeta?.latencyMs || Math.round(performance.now() - startTs),
+      text: finalMeta?.text || accumulated,
+      data: finalMeta?.data ?? null
     };
+  }
+
+  async _postOrGet(path, method = 'POST', body = null, signal = null, options = {}) {
+    const url = `${this.getBaseUrl()}${path}`;
+    const maxRetries = Math.max(0, Math.min(2, Number(options.maxRetries ?? 2)));
+    const retryBackoffMs = [450, 1000];
+    const startTs = performance.now();
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const opts = {
+        method,
+        credentials: this._getCredentialsMode(),
+        headers: { 'Content-Type': 'application/json' }
+      };
+      if (body !== null && method !== 'GET') {
+        opts.body = JSON.stringify(body);
+      }
+      if (signal) opts.signal = signal;
+
+      let response;
+      try {
+        response = await fetch(url, opts);
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        if (attempt < maxRetries) {
+          await waitMs(retryBackoffMs[Math.min(attempt, retryBackoffMs.length - 1)]);
+          continue;
+        }
+        perfMonitor.recordError();
+        const appErr = new AppError({
+          category: ERROR_CATEGORIES.BACKEND_UNAVAILABLE,
+          code: 'BACKEND_UNAVAILABLE',
+          httpStatus: 0,
+          message: 'Unable to reach BoiPoka backend API proxy.',
+          userMessage: 'Backend API server is unreachable or waking up. Retry shortly or switch to Instant mode.',
+          fixHint: buildDiagnosticHint(0, 'BACKEND_UNAVAILABLE', '')
+        });
+        errorHandler.record(appErr, path);
+        throw appErr;
+      }
+
+      const latencyMs = Math.round(performance.now() - startTs);
+      let parsed = null;
+      try {
+        parsed = await response.json();
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok) {
+        const isTransient = response.status === 502 || response.status === 503 || response.status === 504;
+        if (isTransient && attempt < maxRetries) {
+          await waitMs(retryBackoffMs[Math.min(attempt, retryBackoffMs.length - 1)]);
+          continue;
+        }
+        perfMonitor.recordError();
+        const errCode = parsed?.code || 'API_ERROR';
+        const errMsg = parsed?.error || parsed?.message || `Backend request failed (HTTP ${response.status})`;
+        const category =
+          response.status === 429
+            ? ERROR_CATEGORIES.API_RATE_LIMIT
+            : errCode === 'BACKEND_NOT_CONFIGURED' || response.status === 503
+              ? ERROR_CATEGORIES.BACKEND_UNAVAILABLE
+              : ERROR_CATEGORIES.API_ERROR;
+
+        const appErr = new AppError({
+          category,
+          code: errCode,
+          httpStatus: response.status,
+          message: errMsg,
+          userMessage: errMsg,
+          fixHint: parsed?.fixHint || buildDiagnosticHint(response.status, errCode, errMsg)
+        });
+        errorHandler.record(appErr, path);
+        throw appErr;
+      }
+
+      return {
+        ...(parsed || {}),
+        latencyMs: parsed?.latencyMs ?? latencyMs
+      };
+    }
   }
 }
 

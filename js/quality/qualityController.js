@@ -63,6 +63,7 @@ export class QualityController {
       const validation = await translationValidator.validate({
         sourceText: lookupResult.english,
         initialTranslation: lookupResult.qcRecord?.initialTranslation || lookupResult.bangla,
+        existingNuance: lookupResult.nuance || '',
         sourceLanguage: lookupResult.sourceLanguage,
         targetLanguage: lookupResult.targetLanguage,
         profile: state.translationProfile,
@@ -80,8 +81,16 @@ export class QualityController {
       );
 
       lookupResult.qcRecord = updatedRecord;
-      lookupResult.bangla = correctionService.getDisplayTranslation(updatedRecord);
+      const finalTranslation = correctionService.getDisplayTranslation(updatedRecord);
+      lookupResult.bangla = finalTranslation;
+      lookupResult.translatedText = finalTranslation;
       lookupResult.qcStatus = updatedRecord.reviewStatus;
+      if (typeof validation.contextNuance === 'string') {
+        lookupResult.nuance = validation.contextNuance;
+      } else if (updatedRecord.reviewStatus === 'corrected' && updatedRecord.reviewedTranslation) {
+        // Prevent stale pre-QC nuance notes when QC modified wording without providing updated nuance
+        lookupResult.nuance = '';
+      }
 
       perfMonitor.recordQualityReview(performance.now() - qcStart, updatedRecord.reviewStatus === 'corrected');
       eventBus.emit('quality:updated', { lookupResult, qcRecord: updatedRecord });
@@ -97,6 +106,7 @@ export class QualityController {
         ];
       }
       eventBus.emit('quality:updated', { lookupResult, qcRecord: lookupResult.qcRecord });
+      eventBus.emit('quality:error', { lookupResult, error: err });
       return lookupResult;
     }
   }

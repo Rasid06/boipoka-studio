@@ -10,6 +10,7 @@ import {
   validateGenerateRequest,
   validateModelSelection
 } from '../middleware/abuseControl.js';
+import { DEFAULT_NEURAL_VOICE, defaultNeuralTtsService } from '../services/neuralTtsService.js';
 
 export function sanitizePublicError(err) {
   const status = Number(err?.httpStatus) || 500;
@@ -31,6 +32,7 @@ export function createAiRouter(providerEntry, options = {}) {
   const router = express.Router();
   const { name: providerName, service } = providerEntry;
   const abuseGuard = options.abuseGuard || new AiAbuseGuard();
+  const neuralTtsService = options.neuralTtsService || defaultNeuralTtsService;
   const allowedModels =
     options.allowedModels instanceof Set
       ? options.allowedModels
@@ -159,7 +161,122 @@ export function createAiRouter(providerEntry, options = {}) {
     }
   });
 
-  // Server-side TTS proxy to avoid browser Referer / Tracking Prevention blocks on Cloud TTS
+  // Streaming SSE endpoint for progressive AI translation rendering
+  router.post('/ai/stream', async (req, res) => {
+    const validated = validateGenerateRequest(
+      req.body,
+      abuseGuard.getLimitsSummary(),
+      allowedModels,
+      service.defaultModel
+    );
+    if (!validated.ok) {
+      return res.status(validated.status).json({
+        ok: false,
+        code: validated.code,
+        error: validated.error
+      });
+    }
+
+    const trackingKey = req.anonSession?.trackingKey || `ip:${req.ip || 'unknown'}`;
+    const slot = abuseGuard.acquireQuotaSlot({
+      trackingKey,
+      inputTokens: validated.value.inputTokens,
+      reservedOutputTokens: validated.value.maxOutputTokens
+    });
+    if (!slot.ok) {
+      return res.status(slot.status).json({ ok: false, code: slot.code, error: slot.error });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    const writeEvent = (payload) => {
+      if (!closed) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    try {
+      const reqOpts = {
+        model: validated.value.model,
+        thinkingSpeed: validated.value.thinkingSpeed,
+        systemInstruction: validated.value.systemInstruction,
+        userPrompt: validated.value.userPrompt,
+        responseSchema: validated.value.responseSchema,
+        temperature: validated.value.temperature,
+        maxOutputTokens: validated.value.maxOutputTokens
+      };
+
+      const result =
+        typeof service.generateStream === 'function'
+          ? await service.generateStream(reqOpts, (delta) => writeEvent({ delta }))
+          : await service.generate(reqOpts);
+
+      if (typeof service.generateStream !== 'function' && result?.text) {
+        writeEvent({ delta: result.text });
+      }
+
+      slot.release(result.estimatedOutputTokens ?? null);
+      writeEvent({
+        done: true,
+        ok: true,
+        provider: result.provider,
+        model: result.model,
+        latencyMs: result.latencyMs,
+        text: result.text,
+        data: result.data
+      });
+      return res.end();
+    } catch (err) {
+      slot.release(0);
+      const safe = sanitizePublicError(err);
+      writeEvent({ done: true, ok: false, status: safe.status, code: safe.code, error: safe.message });
+      return res.end();
+    }
+  });
+
+  // Supported Neural Bangladeshi/Kolkata Bengali TTS Voices
+  router.get('/tts/voices', (_req, res) => {
+    res.json({
+      ok: true,
+      defaultVoice: DEFAULT_NEURAL_VOICE,
+      voices: neuralTtsService.getVoices()
+    });
+  });
+
+  // High-quality Bangladeshi Bengali Neural TTS (msedge-tts + SHA-256 LRU Cache)
+  router.post('/tts', async (req, res) => {
+    const validated = neuralTtsService.validateRequest(req.body);
+    if (!validated.ok) {
+      return res.status(validated.status).json({
+        ok: false,
+        code: validated.code,
+        error: validated.error
+      });
+    }
+
+    try {
+      const { buffer, cacheHit } = await neuralTtsService.synthesize(validated.value);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('X-TTS-Cache', cacheHit ? 'HIT' : 'MISS');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.send(buffer);
+    } catch (err) {
+      const status = Number(err?.httpStatus) || 503;
+      const code = err?.code || 'TTS_OFFLINE_OR_UNREACHABLE';
+      const safeMsg = sanitizePublicError(err).message;
+      return res.status(status).json({ ok: false, code, error: safeMsg });
+    }
+  });
+
+  // Legacy GET Server-side TTS proxy
   router.get('/tts', async (req, res) => {
     const q = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
     const lang = req.query?.lang === 'en' ? 'en' : 'bn';

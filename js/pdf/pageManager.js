@@ -14,18 +14,22 @@ class PageManager {
     this.zoomDebounceTimer = null;
   }
 
-  scrollToPage(pageNum, behavior = 'smooth', options = {}) {
+  scrollToPage(pageNum, behavior = null, options = {}) {
     const state = stateManager.getState();
     if (!state.pdfDoc) return;
     if (!options.keepAudio) audioPlayer.stop();
 
+    const prevPage = state.currentPage || 1;
     const clamped = Math.max(1, Math.min(state.totalPages, Number(pageNum) || 1));
+    const resolvedBehavior = behavior || (Math.abs(clamped - prevPage) > 4 ? 'auto' : 'smooth');
+    pdfRenderer.lockVisibleTracking(resolvedBehavior === 'smooth' ? 500 : 180);
+
     state.currentPage = clamped;
     this.onPageChanged(clamped);
 
     const target = pdfRenderer.containerEl?.querySelector(`.pdf-page-wrapper[data-page-number="${clamped}"]`);
     if (target) {
-      target.scrollIntoView({ behavior, block: 'start' });
+      target.scrollIntoView({ behavior: resolvedBehavior, block: 'start' });
       pdfRenderer.enqueuePage(clamped, target, pdfRenderer.renderGeneration);
     }
   }
@@ -34,7 +38,7 @@ class PageManager {
     const state = stateManager.getState();
     state.currentPage = pageNum;
     if (state.documentId) {
-      database.saveReadingProgress(state.documentId, pageNum, state.pdfName).catch(() => {});
+      database.saveReadingProgress(state.documentId, pageNum, state.pdfName, state.scale).catch(() => {});
     }
     pdfRenderer.evictDistantCanvases(pageNum);
     textExtractor.evictFarPages(pageNum);
@@ -62,6 +66,9 @@ class PageManager {
     const state = stateManager.getState();
     if (!state.pdfDoc) return;
     state.scale = Math.max(0.35, Math.min(3.0, Math.round(newScale * 100) / 100));
+    if (state.documentId) {
+      database.saveReadingProgress(state.documentId, state.currentPage, state.pdfName, state.scale).catch(() => {});
+    }
     eventBus.emit('zoom:changed', state.scale);
 
     clearTimeout(this.zoomDebounceTimer);

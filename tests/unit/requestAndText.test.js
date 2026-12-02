@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 
 import { RequestManager } from '../../js/api/requestManager.js';
 import { sanitizeErrorMessage } from '../../js/core/errorHandler.js';
-import { evaluateTextUsability, reconstructTextOrder } from '../../js/pdf/textExtractor.js';
+import { cleanExtractedText, evaluateTextUsability, reconstructTextOrder, sanitizeExtractedText } from '../../js/pdf/textExtractor.js';
+import { extractWordAroundOffset } from '../../js/pdf/selectionManager.js';
 import { chunkTextBySentences } from '../../js/translation/chunkManager.js';
+import { prepareBanglaForTTS, sanitizeBanglaTtsText } from '../../js/utils/banglaTtsPrep.js';
 
 test('evaluateTextUsability distinguishes usable text from scanned/empty/corrupted text', () => {
   assert.equal(evaluateTextUsability('').isUsable, false);
@@ -68,4 +70,43 @@ test('sanitizeErrorMessage redacts leaked API key patterns', () => {
   const cleaned = sanitizeErrorMessage('Failed with key AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456');
   assert.equal(cleaned.includes('AIza'), false);
   assert.ok(cleaned.includes('[REDACTED_KEY]'));
+});
+
+test('sanitizeExtractedText & cleanExtractedText repair PDF/OCR apostrophes, ligatures, italic boundaries, and line breaks', () => {
+  const raw = "Jali l’ s fa9ade near the*kolba,* door \u200Bﬁxed ﬂoor Didi ?\nre-\nplanted";
+  const clean = cleanExtractedText(raw);
+  assert.ok(clean.includes("Jalil's"));
+  assert.ok(clean.includes('façade'));
+  assert.ok(clean.includes('the kolba,'));
+  assert.ok(clean.includes('fixed floor'));
+  assert.ok(clean.includes('Didi?'));
+  assert.ok(clean.includes('replanted'));
+  assert.equal(sanitizeExtractedText(raw), clean);
+
+  // Tapping italicized word or beside leading/trailing punctuation strips punctuation cleanly
+  const tapLeading = extractWordAroundOffset('*kolba,*', 0, 'en');
+  assert.equal(tapLeading?.word, 'kolba');
+  const tapTrailing = extractWordAroundOffset('a “harami.”', 9, 'en');
+  assert.equal(tapTrailing?.word, 'harami');
+});
+
+test('prepareBanglaForTTS cleans markdown/URL noise and chunks strictly on sentence/clause boundaries', () => {
+  const dirty =
+    '# **অধ্যায় ১** [https://example.com]\n• প্রথম বাক্যে মারিয়াম ছোট্ট কলবার সামনে দাঁড়িয়ে ছিল। দ্বিতীয় বাক্যে সকালের হালকা রোদ পাইন বনের ওপর নেমে এল!\n• তৃতীয় বাক্যে নদীর পাড়ে দূরন্ত হাওয়া বইতে শুরু করল এবং পাখিরা ডেকে উঠল? চতুর্থ বাক্যটি আরও সুন্দর।';
+  const sanitized = sanitizeBanglaTtsText(dirty);
+  assert.equal(sanitized.includes('https://'), false);
+  assert.equal(sanitized.includes('**'), false);
+  assert.equal(sanitized.includes('#'), false);
+
+  const chunks = prepareBanglaForTTS(dirty);
+  assert.ok(chunks.length >= 1);
+  assert.ok(chunks.every((c) => c.length <= 260));
+  assert.ok(chunks.join(' ').includes('মারিয়াম'));
+
+  // Very long single sentence without sentence terminators splits strictly on commas/spaces <= 260 chars
+  const longClause =
+    'এই দীর্ঘ বাক্যটি মূলত গল্পের বর্ণনায় ব্যবহার করা হয়েছে, যেখানে গ্রামের মেঠো পথ পেরিয়ে, বটগাছের ছায়া ঘেঁষে, পুরোনো নদীর পাড় ধরে, নীল আকাশের নিচে, সোনালি ধানের খেতের পাশ দিয়ে, মানুষজন হেঁটে চলেছে, এবং সন্ধ্যার ঠিক আগে বাড়ি ফিরে আসছে, সবার মনে তখন এক অদ্ভুত প্রশান্তি বিরাজ করছে।';
+  const longChunks = prepareBanglaForTTS(longClause);
+  assert.ok(longChunks.length >= 2);
+  assert.ok(longChunks.every((c) => c.length <= 260));
 });
