@@ -1,66 +1,118 @@
-# BoiPoka Studio v9 — Multilingual Smart PDF Reader & Translator
+# BoiPoka Studio v10 — Smart Multilingual PDF Reader
 
-BoiPoka Studio v9 upgrades the 24-language multilingual PDF reading, OCR, translation, Wordbook, and Translation Quality Control (TQC) platform into a hardened, single-source Vite + Express production application.
+BoiPoka Studio is a multilingual PDF reader and translation application built with Vite and an Express backend. The V10 interface includes PDF reading, language selection and auto-detection, OCR-related tools, AI-assisted page actions, and study features such as a wordbook and flashcards.
 
----
+> **Project version:** `10.0.0` (see `package.json`). Some optional AI features require a configured backend API key.
 
-## Key v9 Improvements
+## Features
 
-- **Single Source of Truth & Zero Critical CDN Runtime Dependencies**:
-  - `index.html` + Vite (`dist/`) is the sole frontend source of truth.
-  - Tailwind CSS, `pdfjs-dist` (`3.11.174` + local `/vendor/pdfjs/pdf.worker.min.js`), `jspdf` (`2.5.2`), `lucide` (`0.468.0`), and `tesseract.js` (`5.1.1`) worker + WASM core (`/vendor/tesseract/*`) are bundled and served same-origin.
-  - Tesseract `.traineddata.gz` language models remain on-demand lazy-fetched and cached rather than bundled into Git or `dist/`.
-  - Production sourcemaps are disabled (`sourcemap: mode !== 'production'`).
-- **Hardened Backend Proxy & Verified Models** ([server.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/backend/server.js), [aiRoutes.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/backend/routes/aiRoutes.js), [abuseControl.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/backend/middleware/abuseControl.js)):
-  - Default GA model `gemini-2.5-flash` with strict allowlist (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`, `gemini-2.0-flash`, `gemini-2.0-flash-lite`).
-  - Preserves no-login UX while enforcing per-IP rate limits, signed `HttpOnly` anonymous session daily quotas, global daily request/token caps, request timeouts, concurrency limits, and secret redaction.
-  - Cold-start resilience in [apiClient.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/api/apiClient.js) for free-tier Render wake-up.
-- **SHA-256 PDF Identity, Upload Guards & OCR Reliability** ([pdfManager.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/pdf/pdfManager.js), [ocrManager.js](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/js/ocr/ocrManager.js)):
-  - SHA-256 hash of actual PDF bytes isolates distinct PDFs that share filename and byte size while preserving collision-safe IndexedDB migration.
-  - Validates `%PDF-` header, rejects empty/corrupt/password PDFs cleanly, warns softly at 50 MB, and caps uploads at 150 MB (mobile/mid-tier) or 200 MB (high-tier desktop).
-  - Resolves OCR traineddata independently per page in Auto mode, unifies OCR cache keys and `ocrLanguage` persistence, invalidates cache on `forceRetry`, and preserves `.ocrTextOverlay` across canvas eviction/re-render.
-- **Multilingual Pipeline, CJK Tap-Select, RTL & Accessibility**:
-  - Accessible searchable Source and Target language comboboxes across all 24 languages, truthful capability restrictions (`Berber / Tamazight` and `Quechua` marked unavailable for local OCR, Instant cloud, and TTS), `dir="rtl"` for Arabic & Persian, CJK `Intl.Segmenter` tap-word selection, multilingual sentence chunking in Page AI, and closed-tooltip quota guard.
+- Multilingual PDF reading and source/target language selection
+- Automatic source-language detection (where supported by the app)
+- PDF text extraction and OCR tools
+- AI-assisted translation and page actions through the backend
+- Wordbook, bookmarks, and flashcard/study tools
+- Light, sepia, and dark reading themes
+- Responsive interface for desktop and mobile screens
 
----
+Feature availability can depend on the selected language, browser capabilities, network access, and backend configuration.
 
-## Local Setup & Commands
+## Requirements
 
-1. **Prerequisites**: Node.js `>= 18.18.0`.
-2. **Install dependencies**:
+- Node.js `>=18.18.0`
+- npm (included with Node.js)
+
+## Run locally
+
+1. Download or clone this repository.
+2. Open a terminal in the project folder.
+3. Install the exact dependencies from the lockfile:
+
    ```bash
    npm ci
    ```
-3. **Configure environment** (copy placeholders from [.env.example](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/.env.example)):
+
+4. Create your local environment file:
+
+   **Windows PowerShell:**
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   **macOS / Linux:**
    ```bash
    cp .env.example .env
    ```
-   Set `GEMINI_API_KEY` (required for server-side Gemini AI) and optionally customize `PORT`, `DEFAULT_AI_MODEL`, `ALLOWED_ORIGINS`, or quota caps in `.env`. Never place API keys in frontend JS, HTML, `localStorage`, IndexedDB, or Git.
-4. **Development**:
-   - Run backend proxy: `npm run server`
-   - Run Vite dev server: `npm run dev` (opens `http://localhost:5173`)
-5. **Production Build & Start**:
+
+5. Open `.env` and add your `GEMINI_API_KEY` if you want to use the server-side Gemini AI features. Keep this key private; do not put it in frontend files or commit `.env` to Git.
+6. Start the backend and frontend in two separate terminals:
+
+   **Terminal 1 — backend:**
    ```bash
-   npm run build
-   npm start
+   npm run server
    ```
-   Serves the production `dist/` bundle and `/api/*` endpoints from `http://localhost:8787` (health check: `GET /api/health`).
-6. **Tests**:
-   - Unit + Integration suite: `npm test`
-   - Browser E2E & Responsive QA suite (Microsoft Edge / Chromium via `playwright-core`): `npm run test:e2e`
 
----
+   **Terminal 2 — frontend:**
+   ```bash
+   npm run dev
+   ```
 
-## Deploying to Render
+7. Open the local URL printed by Vite (normally `http://localhost:5173`).
 
-This repository includes [render.yaml](file:///C:/Users/Mohammad%20Rasid/.gemini/antigravity/scratch/boipoka-studio/render.yaml):
-- **Build Command**: `npm install --include=dev && npm run build`
-- **Start Command**: `npm start`
-- **Health Check Path**: `/api/health`
-- Set `GEMINI_API_KEY` securely in the Render Dashboard Environment tab (`sync: false` keeps secrets out of Git). Free-tier instances auto-wake on cold starts (`NODE_ENV=production`, `TRUST_PROXY=1`).
+## Build and run the production version
 
----
+```bash
+npm run build
+npm start
+```
 
-## Troubleshooting & Known Limits
-- **Tesseract Traineddata**: `.traineddata.gz` language files are downloaded on-demand on first OCR run per language and cached in IndexedDB. `Berber / Tamazight` and `Quechua` remain unavailable for local Tesseract OCR, Instant cloud fallback, and TTS.
-- **Browser TTS**: Non-Bangla TTS depends on speech synthesis voices installed in your OS/browser; Bangla TTS uses `/api/tts` with `speechSynthesis` fallback.
+The Express server serves the production build and API. Check the configured health endpoint at `/api/health` on the server's port (see `.env.example` and `backend/server.js`).
+
+## Tests
+
+Run the test groups separately when diagnosing a failure:
+
+```bash
+npm run test:unit
+npm run test:integration
+npm run test:e2e
+```
+
+Or run the configured unit and integration test suite together:
+
+```bash
+npm test
+```
+
+The end-to-end tests use Playwright. Depending on the test configuration and environment, a compatible browser may also need to be installed or made available.
+
+## Deploy to Render
+
+The repository includes `render.yaml` with the build, start, and health-check settings. When deploying:
+
+1. Connect the GitHub repository to Render.
+2. Confirm the service uses the settings in `render.yaml`.
+3. Add `GEMINI_API_KEY` in the Render service's **Environment** settings if AI features are required.
+4. Deploy and check the service logs and `/api/health` endpoint.
+
+Never commit API keys, `.env` files, or other secrets to the repository.
+
+## Troubleshooting
+
+- **`npm ci` fails:** Confirm Node.js is at least `18.18.0`, then retry `npm ci`.
+- **AI features do not respond:** Check that the backend is running and that `GEMINI_API_KEY` is configured in the backend environment. Review the server logs for the specific error.
+- **PDF/OCR processing is slow:** Large PDFs and first-time OCR language-data downloads can take longer. Try a smaller PDF and ensure the browser has an active internet connection when language data must be downloaded.
+- **Browser speech voices are missing:** Available text-to-speech voices depend on the browser and operating system.
+
+## Project structure
+
+```text
+.
+├── assets/       # Static assets and icons
+├── backend/      # Express server, API routes, middleware, and services
+├── css/          # Application styles
+├── js/           # Frontend application modules
+├── tests/        # Unit, integration, and end-to-end tests
+├── index.html    # Vite application entry point
+├── package.json  # Scripts and dependencies
+└── render.yaml   # Render deployment configuration
+```
