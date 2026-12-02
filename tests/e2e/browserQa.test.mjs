@@ -908,6 +908,71 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       assert.deepEqual(pageErrors, [], `Unexpected page errors in Neural TTS E2E test: ${pageErrors.join('; ')}`);
       await context.close();
     });
+
+    await t.test('6. Mobile viewport multi-page PDF scroll & floating toolbar fit: no blank stuck pages', async () => {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true
+      });
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      const pdf25 = buildMultiPagePdf(25);
+      await page.locator('#emptyFileInput').setInputFiles({
+        name: 'mobile-scroll-novel.pdf',
+        mimeType: 'application/pdf',
+        buffer: pdf25
+      });
+
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] canvas', { timeout: 15000 });
+
+      // Confirm body height fits viewport (100dvh, not overflowing) and bottom floating capsule stays fully visible
+      const toolbarLayout = await page.evaluate(() => {
+        const tb = document.getElementById('pdfSubToolbar');
+        const r = tb?.getBoundingClientRect();
+        return {
+          bodyH: document.body.getBoundingClientRect().height,
+          innerH: window.innerHeight,
+          tbBottom: r?.bottom || 0,
+          tbTop: r?.top || 0
+        };
+      });
+      assert.ok(toolbarLayout.bodyH <= toolbarLayout.innerH + 1, `body height (${toolbarLayout.bodyH}) must fit window.innerHeight (${toolbarLayout.innerH})`);
+      assert.ok(toolbarLayout.tbTop > 0 && toolbarLayout.tbBottom <= toolbarLayout.innerH + 1, `bottom toolbar must fit inside mobile screen (bottom=${toolbarLayout.tbBottom}, innerH=${toolbarLayout.innerH})`);
+
+      // Rapidly scroll viewport down to Page 10 & Page 11 (simulating phone touch swipe across multiple pages)
+      await page.evaluate(() => {
+        const p10 = document.querySelector('.pdf-page-wrapper[data-page-number="10"]');
+        const vp = document.getElementById('readerViewport');
+        if (p10 && vp) {
+          vp.scrollTop = p10.offsetTop - 24;
+        }
+      });
+
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="10"] canvas', { timeout: 12000 });
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="11"] canvas', { timeout: 12000 });
+
+      const scrollAudit = await page.evaluate(() => {
+        const c10 = document.querySelector('.pdf-page-wrapper[data-page-number="10"] canvas');
+        const c11 = document.querySelector('.pdf-page-wrapper[data-page-number="11"] canvas');
+        const pageVal = parseInt(document.getElementById('pageNumberInput')?.value || '1', 10);
+        return {
+          c10Ok: Boolean(c10 && c10.width > 0 && c10.height > 0),
+          c11Ok: Boolean(c11 && c11.width > 0 && c11.height > 0),
+          pageVal
+        };
+      });
+      assert.equal(scrollAudit.c10Ok, true, 'Page 10 canvas must render cleanly after mobile scroll');
+      assert.equal(scrollAudit.c11Ok, true, 'Page 11 canvas must render cleanly after mobile scroll');
+      assert.ok(scrollAudit.pageVal >= 9 && scrollAudit.pageVal <= 11, `Current page must sync after fast mobile scroll (got ${scrollAudit.pageVal})`);
+
+      assert.deepEqual(pageErrors, [], `Unexpected page errors in mobile scroll E2E test: ${pageErrors.join('; ')}`);
+      await context.close();
+    });
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

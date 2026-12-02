@@ -30,7 +30,7 @@ class PageManager {
     const target = pdfRenderer.containerEl?.querySelector(`.pdf-page-wrapper[data-page-number="${clamped}"]`);
     if (target) {
       target.scrollIntoView({ behavior: resolvedBehavior, block: 'start' });
-      pdfRenderer.enqueuePage(clamped, target, pdfRenderer.renderGeneration);
+      pdfRenderer.ensureVisiblePagesRendered(clamped);
     }
   }
 
@@ -41,6 +41,7 @@ class PageManager {
       database.saveReadingProgress(state.documentId, pageNum, state.pdfName, state.scale).catch(() => {});
     }
     pdfRenderer.evictDistantCanvases(pageNum);
+    pdfRenderer.ensureVisiblePagesRendered(pageNum);
     textExtractor.evictFarPages(pageNum);
     this.prewarmAdjacentPage(pageNum);
     eventBus.emit('page:changed', { pageNum, totalPages: state.totalPages });

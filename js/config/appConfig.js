@@ -61,9 +61,9 @@ export function detectDeviceCapabilities() {
     isMobile,
     screenWidth: width,
     maxConcurrentRenders: tier === 'low' ? 1 : 2,
-    canvasWindowRadius: tier === 'low' ? 1 : 2,
-    maxActiveCanvases: 5,
-    maxDpr: Math.min(4.0, Math.max(nativeDpr, isMobile ? 2.5 : 1.5)),
+    canvasWindowRadius: 2,
+    maxActiveCanvases: tier === 'low' ? 4 : 5,
+    maxDpr: Math.min(isMobile ? 3.0 : 4.0, Math.max(nativeDpr, isMobile ? 2.5 : 1.5)),
     ocrScale: tier === 'low' ? 1.35 : tier === 'mid' ? 1.65 : 2.0,
     ocrBatchSize: tier === 'low' ? 1 : 2,
     rootMarginPx: 800

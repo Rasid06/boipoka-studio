@@ -141,6 +141,72 @@ export class PdfRenderer {
     overlay.dir = dir;
   }
 
+  _isWrapperNearViewport(wrapper, marginPx = 900) {
+    if (!wrapper || !this.viewportEl) return false;
+    const vpRect = this.viewportEl.getBoundingClientRect();
+    if (!vpRect || vpRect.height <= 0) return false;
+    const r = wrapper.getBoundingClientRect();
+    return r.bottom >= vpRect.top - marginPx && r.top <= vpRect.bottom + marginPx;
+  }
+
+  ensureVisiblePagesRendered(centerPage = null) {
+    const state = stateManager.getState();
+    if (!state.pdfDoc || !this.containerEl) return;
+    const cur = Math.max(1, Math.min(state.totalPages || 1, Number(centerPage ?? state.currentPage) || 1));
+    const gen = this.renderGeneration;
+
+    const queueIfNeeded = (pageNum, wrapper) => {
+      if (!wrapper || !pageNum) return;
+      if (this.renderedPages.has(pageNum) || this.renderingPages.has(pageNum)) return;
+      this.enqueuePage(pageNum, wrapper, gen);
+    };
+
+    for (let p = Math.max(1, cur - 1); p <= Math.min(state.totalPages, cur + 1); p++) {
+      queueIfNeeded(p, this.containerEl.querySelector(`.pdf-page-wrapper[data-page-number="${p}"]`));
+    }
+
+    if (this.viewportEl && this.viewportEl.clientHeight > 0) {
+      const wrappers = this.containerEl.querySelectorAll('.pdf-page-wrapper');
+      for (const w of wrappers) {
+        if (this._isWrapperNearViewport(w, 600)) {
+          queueIfNeeded(parseInt(w.dataset.pageNumber, 10), w);
+        }
+      }
+    }
+  }
+
+  syncVisiblePageFromScroll() {
+    const state = stateManager.getState();
+    if (!state.pdfDoc || !this.containerEl || !this.viewportEl) return;
+    const vpRect = this.viewportEl.getBoundingClientRect();
+    if (!vpRect || vpRect.height <= 0) return;
+
+    let bestPage = null;
+    let bestOverlap = -1;
+    let closestDist = Infinity;
+    const vpCenter = (vpRect.top + vpRect.bottom) / 2;
+
+    const wrappers = this.containerEl.querySelectorAll('.pdf-page-wrapper');
+    for (const w of wrappers) {
+      const r = w.getBoundingClientRect();
+      if (r.bottom < vpRect.top - 900 || r.top > vpRect.bottom + 900) continue;
+      const p = parseInt(w.dataset.pageNumber, 10);
+      if (!p) continue;
+      const overlap = Math.max(0, Math.min(r.bottom, vpRect.bottom) - Math.max(r.top, vpRect.top));
+      const dist = Math.abs((r.top + r.bottom) / 2 - vpCenter);
+      if (overlap > bestOverlap || (overlap === bestOverlap && dist < closestDist)) {
+        bestOverlap = overlap;
+        closestDist = dist;
+        bestPage = p;
+      }
+    }
+
+    if (bestPage && Date.now() >= this.programmaticLockUntil && bestPage !== state.currentPage) {
+      eventBus.emit('pdf:visiblePageChanged', bestPage);
+    }
+    this.ensureVisiblePagesRendered(bestPage || state.currentPage);
+  }
+
   enqueuePage(pageNum, wrapper, gen = this.renderGeneration) {
     const state = stateManager.getState();
     if (!state.pdfDoc || gen !== this.renderGeneration) return;
@@ -156,7 +222,7 @@ export class PdfRenderer {
     if (!state.pdfDoc || this.activeRenderCount >= maxConcurrent || this.renderQueue.size === 0) return;
 
     let bestPage = null;
-    let bestDist = Infinity;
+    let bestScore = Infinity;
 
     for (const [pageNum, job] of this.renderQueue.entries()) {
       if (job.gen !== this.renderGeneration || this.renderedPages.has(pageNum)) {
@@ -164,12 +230,14 @@ export class PdfRenderer {
         continue;
       }
       const dist = Math.abs(pageNum - state.currentPage);
-      if (dist > radiusLimit) {
+      const nearViewport = this._isWrapperNearViewport(job.wrapper, 900);
+      if (dist > radiusLimit && !nearViewport) {
         this.renderQueue.delete(pageNum);
         continue;
       }
-      if (dist < bestDist) {
-        bestDist = dist;
+      const score = nearViewport ? dist - 0.5 : dist;
+      if (score < bestScore) {
+        bestScore = score;
         bestPage = pageNum;
       }
     }
@@ -214,11 +282,15 @@ export class PdfRenderer {
       }
     }
 
-    // Pre-measure per-page dimensions (up to 60 pages synchronously) to prevent mixed portrait/landscape scroll jumps
+    // Measure pages near start & current resume position without stalling mobile cold open
     const pageViewports = new Map();
     pageViewports.set(1, { width: Math.floor(defaultViewport.width), height: Math.floor(defaultViewport.height) });
-    const premeasureCount = Math.min(state.totalPages, 60);
-    for (let pageNum = 2; pageNum <= premeasureCount; pageNum++) {
+    const measureTargets = new Set();
+    for (let p = 2; p <= Math.min(state.totalPages, 5); p++) measureTargets.add(p);
+    const cur = Math.max(1, state.currentPage || 1);
+    for (let p = Math.max(2, cur - 2); p <= Math.min(state.totalPages, cur + 3); p++) measureTargets.add(p);
+
+    for (const pageNum of measureTargets) {
       if (gen !== this.renderGeneration) return;
       try {
         const p = await state.pdfDoc.getPage(pageNum);
@@ -308,10 +380,7 @@ export class PdfRenderer {
       this.scrollTrackingObserver.observe(w);
     });
 
-    const startWrapper = this.containerEl.querySelector(`.pdf-page-wrapper[data-page-number="${state.currentPage}"]`);
-    if (startWrapper) {
-      this.enqueuePage(state.currentPage, startWrapper, gen);
-    }
+    this.ensureVisiblePagesRendered(state.currentPage);
   }
 
   async _renderSinglePage(pageNum, wrapper, gen) {
@@ -330,14 +399,17 @@ export class PdfRenderer {
 
       const viewport = page.getViewport({ scale: state.scale });
       const rawPixels = Math.max(1, viewport.width * viewport.height);
+      const isMobile = Boolean(state.deviceProfile?.isMobile);
+      const maxDprCap = isMobile ? 3.0 : 4.0;
+      const maxCanvasPixels = isMobile ? 2800000 : 6500000;
       const baseDpr = Math.max(
         typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
         state.deviceProfile?.maxDpr || 1.5
       );
-      const zoomCompensatedDpr = state.scale < 1.2 ? Math.min(4.0, 2.2 / Math.max(0.35, state.scale)) : 1;
-      let dpr = Math.min(4.0, Math.max(baseDpr, zoomCompensatedDpr));
-      if (rawPixels * dpr * dpr > 6500000) {
-        dpr = Math.max(1, Math.sqrt(6500000 / rawPixels));
+      const zoomCompensatedDpr = state.scale < 1.2 ? Math.min(maxDprCap, 2.2 / Math.max(0.35, state.scale)) : 1;
+      let dpr = Math.min(maxDprCap, Math.max(baseDpr, zoomCompensatedDpr));
+      if (rawPixels * dpr * dpr > maxCanvasPixels) {
+        dpr = Math.max(1, Math.sqrt(maxCanvasPixels / rawPixels));
       }
 
       const cssWidth = Math.round(viewport.width);
@@ -345,25 +417,47 @@ export class PdfRenderer {
       wrapper.style.width = `${cssWidth}px`;
       wrapper.style.height = `${cssHeight}px`;
 
-      canvas = this.acquireCanvas();
-      const ctx = canvas.getContext('2d', { alpha: false });
-      canvas.width = Math.max(1, Math.round(viewport.width * dpr));
-      canvas.height = Math.max(1, Math.round(viewport.height * dpr));
-      canvas.style.width = `${cssWidth}px`;
-      canvas.style.height = `${cssHeight}px`;
+      const renderIntoCanvas = async (targetDpr) => {
+        const c = this.acquireCanvas();
+        const ctx = c.getContext('2d', { alpha: false });
+        if (!ctx) {
+          this.releaseCanvas(c);
+          throw new Error('Could not acquire 2D canvas context');
+        }
+        c.width = Math.max(1, Math.round(viewport.width * targetDpr));
+        c.height = Math.max(1, Math.round(viewport.height * targetDpr));
+        c.style.width = `${cssWidth}px`;
+        c.style.height = `${cssHeight}px`;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
 
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          transform: targetDpr !== 1 ? [targetDpr, 0, 0, targetDpr, 0, 0] : undefined
+        });
+        this.activeRenderTasks.set(pageNum, renderTask);
+        try {
+          await renderTask.promise;
+          this.activeRenderTasks.delete(pageNum);
+          return c;
+        } catch (err) {
+          this.activeRenderTasks.delete(pageNum);
+          this.releaseCanvas(c);
+          throw err;
+        }
+      };
 
-      const renderTask = page.render({
-        canvasContext: ctx,
-        viewport,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
-      });
-      this.activeRenderTasks.set(pageNum, renderTask);
-      await renderTask.promise;
-      this.activeRenderTasks.delete(pageNum);
+      try {
+        canvas = await renderIntoCanvas(dpr);
+      } catch (renderErr) {
+        if (renderErr?.name === 'RenderingCancelledException' || gen !== this.renderGeneration || dpr <= 1.05) {
+          throw renderErr;
+        }
+        // Retry once at safe 1x DPR if mobile GPU/canvas allocation rejected HiDPI dimensions
+        canvas = await renderIntoCanvas(1);
+      }
 
       if (gen !== this.renderGeneration) {
         this.releaseCanvas(canvas);
@@ -435,6 +529,19 @@ export class PdfRenderer {
       if (canvas && !canvas.parentElement) this.releaseCanvas(canvas);
       if (err?.name !== 'RenderingCancelledException') {
         console.error(`[PdfRenderer] Error rendering page ${pageNum}:`, err);
+        if (wrapper && gen === this.renderGeneration && !wrapper.querySelector('canvas') && !wrapper.querySelector('.pdf-page-retry')) {
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className =
+            'pdf-page-retry absolute inset-0 m-auto w-fit h-fit px-3.5 py-2 rounded-lg bg-zinc-900/85 hover:bg-zinc-900 text-zinc-100 text-xs font-medium shadow-md border border-white/15 transition';
+          retryBtn.textContent = `Tap to reload Page ${pageNum}`;
+          retryBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            retryBtn.remove();
+            this.enqueuePage(pageNum, wrapper, this.renderGeneration);
+          });
+          wrapper.appendChild(retryBtn);
+        }
       }
     } finally {
       if (page && typeof page.cleanup === 'function') {

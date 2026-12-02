@@ -202,11 +202,21 @@ export class ReaderUI {
       ocrManager.enqueue(state.currentPage, { includeNeighbors: true });
     });
 
-    // Scroll FPS + Auto-hide capsule option + Ctrl Wheel Zoom
+    // Scroll FPS + scroll page-sync + Auto-hide capsule option + Ctrl Wheel Zoom
+    this.scrollSyncTimer = null;
+    const scheduleScrollSync = () => {
+      clearTimeout(this.scrollSyncTimer);
+      this.scrollSyncTimer = setTimeout(() => {
+        if (stateManager.getState().pdfDoc) {
+          pdfRenderer.syncVisiblePageFromScroll();
+        }
+      }, 90);
+    };
     this.els.readerViewport?.addEventListener(
       'scroll',
       () => {
         this._trackScrollFps();
+        scheduleScrollSync();
         if (this.autoHideEnabled && this.els.pdfSubToolbar && !this.els.pdfSubToolbar.classList.contains('capsule-collapsed')) {
           const cur = this.els.readerViewport.scrollTop;
           const delta = cur - this.lastScrollTop;
@@ -216,6 +226,15 @@ export class ReaderUI {
             this.els.pdfSubToolbar.classList.remove('capsule-autohidden');
           }
           this.lastScrollTop = cur;
+        }
+      },
+      { passive: true }
+    );
+    this.els.readerViewport?.addEventListener(
+      'scrollend',
+      () => {
+        if (stateManager.getState().pdfDoc) {
+          pdfRenderer.syncVisiblePageFromScroll();
         }
       },
       { passive: true }
