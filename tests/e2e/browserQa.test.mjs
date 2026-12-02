@@ -874,7 +874,8 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
           'BT /F1 12 Tf 122 700 Td (eyes,) Tj ET',
           'BT /F1 12 Tf 148 700 Td (both) Tj ET',
           'BT /F1 12 Tf 72 680 Td (looked) Tj ET',
-          'BT /F1 12 Tf 114 680 Td (so) Tj ET'
+          'BT /F1 12 Tf 114 680 Td (so) Tj ET',
+          'BT /F1 12 Tf 72 640 Td (Unselected trailing line.) Tj ET'
         ].join('\n');
         objects.push(`5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
         objects.push('6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
@@ -953,6 +954,48 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
         },
         null,
         { timeout: 6000 }
+      );
+
+      // Verify synchronized .bp-selection-layer highlights cover BOTH selected lines & exclude the unselected 3rd line
+      const highlightAudit = await page.evaluate(() => {
+        const wrapper = document.querySelector('.pdf-page-wrapper[data-page-number="1"]');
+        const rects = Array.from(wrapper?.querySelectorAll('.bp-selection-layer .bp-selection-rect') || []).map((el) =>
+          el.getBoundingClientRect()
+        );
+        const spans = Array.from(wrapper?.querySelectorAll('.textLayer span') || []);
+        const selectedTokens = ['gr', 'abbed', 'eyes,', 'both', 'looked', 'so'];
+        const allSelectedCovered = selectedTokens.every((tok) => {
+          const sp = spans.find((s) => (s.textContent || '').includes(tok));
+          if (!sp) return false;
+          const sr = sp.getBoundingClientRect();
+          const cx = sr.left + sr.width / 2;
+          const cy = sr.top + sr.height / 2;
+          return rects.some((hr) => cx >= hr.left - 2 && cx <= hr.right + 2 && cy >= hr.top - 2 && cy <= hr.bottom + 2);
+        });
+        const unselectedSpan = spans.find((s) => (s.textContent || '').includes('Unselected trailing line'));
+        const ur = unselectedSpan?.getBoundingClientRect();
+        const unselectedCovered = ur
+          ? rects.some((hr) => hr.right > ur.left + 2 && hr.left < ur.right - 2 && hr.bottom > ur.top + 2 && hr.top < ur.bottom - 2)
+          : false;
+        const activeTitle = document.getElementById('sbWordTitle')?.textContent || '';
+        return {
+          rectCount: rects.length,
+          allSelectedCovered,
+          unselectedCovered,
+          unselectedInTitle: activeTitle.includes('Unselected')
+        };
+      });
+      assert.ok(highlightAudit.rectCount >= 2, `Expected multi-line highlight rects >= 2 (got ${highlightAudit.rectCount})`);
+      assert.equal(highlightAudit.allSelectedCovered, true, 'Every selected fragmented span must have visible green highlight');
+      assert.equal(highlightAudit.unselectedCovered, false, 'Unselected trailing line must NOT be highlighted');
+      assert.equal(highlightAudit.unselectedInTitle, false, 'Unselected trailing line must NOT enter ACTIVE SELECTION or translation');
+
+      // Clearing selection clears highlight rects cleanly and invalid 1-char click does not trigger translation
+      await page.mouse.click(splitBoxes.dragStartX - 15, splitBoxes.dragStartY);
+      await page.waitForFunction(
+        () => document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length === 0,
+        null,
+        { timeout: 5000 }
       );
 
       // Step 8 Large PDF Virtualization Test: 255-page PDF at 174% zoom keeps <=5 canvases in DOM memory

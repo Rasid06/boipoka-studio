@@ -10,7 +10,12 @@ import {
   reconstructTextOrder,
   sanitizeExtractedText
 } from '../../js/pdf/textExtractor.js';
-import { cleanJoinedSelectionString, extractWordAroundOffset } from '../../js/pdf/selectionManager.js';
+import {
+  cleanJoinedSelectionString,
+  extractWordAroundOffset,
+  inspectSelectionRange,
+  mergeSelectionRects
+} from '../../js/pdf/selectionManager.js';
 import { chunkTextBySentences } from '../../js/translation/chunkManager.js';
 import { prepareBanglaForTTS, sanitizeBanglaTtsText } from '../../js/utils/banglaTtsPrep.js';
 
@@ -169,4 +174,29 @@ test('normalizeTextContentForSelection reorders scrambled single-column PDF stre
   // cleanJoinedSelectionString rejoins hyphenated breaks, normalizes spaces, and adds space after punctuation
   const cleaned = cleanJoinedSelectionString('She   hand-\n  grabbed   her eyes,both   looked  at  once.Her');
   assert.equal(cleaned, 'She handgrabbed her eyes, both looked at once. Her');
+
+  // mergeSelectionRects merges word gaps on the same line without bridging separate lines or wide non-selected gaps
+  const merged = mergeSelectionRects([
+    { left: 20, top: 100, width: 30, height: 14 },
+    { left: 55, top: 100, width: 40, height: 14 },
+    { left: 160, top: 100, width: 35, height: 14 },
+    { left: 20, top: 122, width: 80, height: 14 }
+  ]);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(merged[0], { left: 20, top: 100, width: 75, height: 14 });
+  assert.deepEqual(merged[1], { left: 160, top: 100, width: 35, height: 14 });
+  assert.deepEqual(merged[2], { left: 20, top: 122, width: 80, height: 14 });
+
+  // inspectSelectionRange rejects collapsed, single-char, and punctuation-only selections so translation never runs on invalid selections
+  assert.equal(inspectSelectionRange(null).valid, false);
+  assert.equal(inspectSelectionRange({ isCollapsed: true, rangeCount: 0 }).valid, false);
+  assert.equal(
+    inspectSelectionRange({
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => ({ collapsed: false }),
+      toString: () => '  ... --  '
+    }).valid,
+    false
+  );
 });

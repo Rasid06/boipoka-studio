@@ -12,6 +12,7 @@
 /* PDF.js Page Wrapper & Selectable TextLayer */
 .pdf-page-wrapper {
   position: relative;
+  box-sizing: content-box;
   margin: 0 auto 32px auto;
   --scale-round-x: 1px;
   --scale-round-y: 1px;
@@ -90,8 +91,23 @@
 }
 
 .textLayer ::selection {
-  background: rgba(16, 185, 129, 0.34);
+  background: transparent;
   color: transparent;
+}
+
+/* Synchronized Range-Geometry Selection Highlight Layer */
+.bp-selection-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.bp-selection-rect {
+  position: absolute;
+  background: rgba(16, 185, 129, 0.34);
+  border-radius: 2px;
+  pointer-events: none;
 }
 
 /* OCR Selectable Overlay for Scanned PDF Pages */
@@ -111,7 +127,7 @@
 }
 
 .ocrTextOverlay::selection {
-  background: rgba(16, 185, 129, 0.38);
+  background: transparent;
   color: transparent;
 }
 

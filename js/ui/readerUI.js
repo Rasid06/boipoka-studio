@@ -321,7 +321,7 @@ export class ReaderUI {
           return;
         }
         const sel = window.getSelection();
-        if (sel && !sel.isCollapsed && getCleanSelectionText(sel).length >= 2) {
+        if (sel && !sel.isCollapsed && getCleanSelectionText(sel, this.els.pdfPagesContainer).length >= 2) {
           selectionManager.handleSelection(false);
           return;
         }
@@ -331,6 +331,7 @@ export class ReaderUI {
           if (t) {
             const hit = selectionManager.extractWordAtTapPoint(t.clientX, t.clientY);
             if (hit) {
+              if (hit.range) selectionManager.renderHighlightForRange(hit.range);
               this._showTapRipple(t.clientX, t.clientY);
               translationManager.lookup(hit.word, { contextSentence: hit.contextSentence, rect: hit.rect });
             }
@@ -373,28 +374,41 @@ export class ReaderUI {
           const sel = window.getSelection();
           sel?.removeAllRanges();
           sel?.addRange(hit.range);
+          selectionManager.renderHighlightOverlay(sel);
         } catch {
           // Keep native browser selection if Range update fails
         }
       }
       selectionManager.handleSelection(false);
     });
-    this.els.readerViewport?.addEventListener('mouseup', () => selectionManager.handleSelection(false));
+    this.els.readerViewport?.addEventListener('mouseup', () => {
+      selectionManager.renderHighlightOverlay(window.getSelection());
+      selectionManager.handleSelection(false);
+    });
     this.els.readerViewport?.addEventListener('copy', (e) => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !e.clipboardData) return;
       const anchorEl = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
       if (!anchorEl || !this.els.pdfPagesContainer?.contains(anchorEl)) return;
-      const clean = getCleanSelectionText(sel);
+      const clean = getCleanSelectionText(sel, this.els.pdfPagesContainer);
       if (clean) {
         e.preventDefault();
         e.clipboardData.setData('text/plain', clean);
       }
     });
+    this._highlightRaf = null;
     document.addEventListener('selectionchange', () => {
       if (!stateManager.getState().pdfDoc) return;
       const sel = window.getSelection();
-      const cleanSel = sel && !sel.isCollapsed ? getCleanSelectionText(sel) : '';
+      if (this._highlightRaf) cancelAnimationFrame(this._highlightRaf);
+      this._highlightRaf = requestAnimationFrame(() => {
+        this._highlightRaf = null;
+        if (stateManager.getState().pdfDoc) {
+          selectionManager.renderHighlightOverlay(window.getSelection());
+        }
+      });
+
+      const cleanSel = sel && !sel.isCollapsed ? getCleanSelectionText(sel, this.els.pdfPagesContainer) : '';
       if (!cleanSel || cleanSel.length < 2) {
         this.hideMobilePill();
         return;
@@ -455,6 +469,7 @@ export class ReaderUI {
 
     // EventBus subscriptions
     eventBus.on('pdf:loaded', ({ fileName, totalPages, scale }) => {
+      selectionManager.clearHighlightOverlay();
       if (this.els.docTitleLabel) {
         this.els.docTitleLabel.textContent = fileName;
         this.els.docTitleLabel.title = fileName;
@@ -490,6 +505,7 @@ export class ReaderUI {
     });
 
     eventBus.on('zoom:changed', (scale) => {
+      selectionManager.clearHighlightOverlay();
       const pctLabel = `${Math.round(scale * 100)}%`;
       if (this.els.zoomLevelLabel) this.els.zoomLevelLabel.textContent = pctLabel;
       if (this.els.mobileZoomPillLabel) this.els.mobileZoomPillLabel.textContent = pctLabel;
@@ -501,7 +517,10 @@ export class ReaderUI {
       translationManager.lookup(text, { contextSentence, rect });
     });
 
-    eventBus.on('selection:cleared', () => this.hideMobilePill());
+    eventBus.on('selection:cleared', () => {
+      this.hideMobilePill();
+      selectionManager.clearHighlightOverlay();
+    });
     eventBus.on('ocr:status', ({ visible, paused }) => {
       this.applyOcrButtonActiveState(Boolean(visible && !paused));
     });

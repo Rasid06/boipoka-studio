@@ -26,21 +26,100 @@ export function cleanJoinedSelectionString(raw) {
 }
 
 /**
- * Geometry-aware DOM Selection reader: walks intersecting text nodes in Range,
- * inserts spaces across visual line wraps (>4px vertical diff) and word gaps (>2px horizontal diff),
- * rejoins hyphenated breaks, and cleans punctuation spacing.
+ * Merge contiguous character/span rects on the same visual line into smooth
+ * highlight rectangles without extending outside the actual selected bounds.
  */
-export function getCleanSelectionText(selection) {
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return '';
-  const range = selection.getRangeAt(0);
-  if (!range || range.collapsed) return '';
+export function mergeSelectionRects(rects = []) {
+  const valid = rects
+    .filter((r) => r && Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0.4 && r.height > 1)
+    .map((r) => ({
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+      right: r.left + r.width,
+      bottom: r.top + r.height
+    }));
+  if (valid.length === 0) return [];
 
-  if (
-    range.startContainer === range.endContainer &&
-    range.startContainer?.nodeType === 3
-  ) {
-    const raw = (range.startContainer.nodeValue || '').slice(range.startOffset, range.endOffset);
-    return cleanJoinedSelectionString(raw);
+  valid.sort((a, b) => a.top - b.top || a.left - b.left);
+
+  const lines = [];
+  for (const r of valid) {
+    const lastLine = lines[lines.length - 1];
+    if (lastLine) {
+      const tolTop = Math.max(4, Math.min(lastLine.height, r.height) * 0.55);
+      const tolBottom = Math.max(6, Math.min(lastLine.height, r.height) * 0.75);
+      if (Math.abs(r.top - lastLine.top) <= tolTop && Math.abs(r.bottom - lastLine.bottom) <= tolBottom) {
+        lastLine.rects.push(r);
+        lastLine.top = Math.min(lastLine.top, r.top);
+        lastLine.bottom = Math.max(lastLine.bottom, r.bottom);
+        lastLine.height = lastLine.bottom - lastLine.top;
+        continue;
+      }
+    }
+    lines.push({ top: r.top, bottom: r.bottom, height: r.height, rects: [r] });
+  }
+
+  const merged = [];
+  for (const line of lines) {
+    line.rects.sort((a, b) => a.left - b.left);
+    let cur = { ...line.rects[0] };
+    for (let i = 1; i < line.rects.length; i++) {
+      const next = line.rects[i];
+      const maxWordGap = Math.max(10, Math.min(cur.height, next.height) * 0.65);
+      if (next.left - cur.right <= maxWordGap) {
+        cur.right = Math.max(cur.right, next.right);
+        cur.top = Math.min(cur.top, next.top);
+        cur.bottom = Math.max(cur.bottom, next.bottom);
+        cur.width = cur.right - cur.left;
+        cur.height = cur.bottom - cur.top;
+      } else {
+        merged.push({
+          left: Math.round(cur.left * 10) / 10,
+          top: Math.round(cur.top * 10) / 10,
+          width: Math.round(cur.width * 10) / 10,
+          height: Math.round(cur.height * 10) / 10
+        });
+        cur = { ...next };
+      }
+    }
+    merged.push({
+      left: Math.round(cur.left * 10) / 10,
+      top: Math.round(cur.top * 10) / 10,
+      width: Math.round(cur.width * 10) / 10,
+      height: Math.round(cur.height * 10) / 10
+    });
+  }
+  return merged;
+}
+
+function getLayerContainer(node) {
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  if (!el) return null;
+  if (el.closest('.endOfContent') || el.closest('.pdf-page-badge') || el.closest('.bp-selection-layer')) {
+    return null;
+  }
+  return el.closest('.textLayer') || el.closest('.ocrTextOverlay') || null;
+}
+
+/**
+ * Single source of truth for PDF DOM selection inspection:
+ * computes BOTH the geometry-cleaned selected text AND exact page-relative highlight
+ * rectangles strictly from the intersecting Range text slices.
+ */
+export function inspectSelectionRange(selection, containerEl = null) {
+  const empty = { valid: false, text: '', rectsByPage: new Map(), anchorRect: null };
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return empty;
+  const range = selection.getRangeAt(0);
+  if (!range || range.collapsed) return empty;
+
+  const startLayer = getLayerContainer(range.startContainer);
+  const endLayer = getLayerContainer(range.endContainer);
+  if (containerEl) {
+    const startInside = Boolean(startLayer && containerEl.contains(startLayer));
+    const endInside = Boolean(endLayer && containerEl.contains(endLayer));
+    if (!startInside && !endInside) return empty;
   }
 
   const root =
@@ -48,49 +127,94 @@ export function getCleanSelectionText(selection) {
       ? range.commonAncestorContainer
       : range.commonAncestorContainer?.parentElement || (typeof document !== 'undefined' ? document.body : null);
   if (!root || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') {
-    return cleanJoinedSelectionString(selection.toString());
+    const fallbackText = cleanJoinedSelectionString(selection.toString());
+    const valid = fallbackText.length >= 2 && /[\p{L}\p{N}]/u.test(fallbackText);
+    return { valid, text: valid ? fallbackText : '', rectsByPage: new Map(), anchorRect: null };
   }
 
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const collectTextNodes = () => {
+    if (range.startContainer === range.endContainer && range.startContainer?.nodeType === 3) {
+      return [range.startContainer];
+    }
+    const list = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (typeof range.intersectsNode === 'function' && !range.intersectsNode(n)) continue;
+      list.push(n);
+    }
+    return list;
+  };
+
   const parts = [];
+  const rawRectsByPage = new Map();
+  const wrapperRectCache = new Map();
   let prevRect = null;
   let lastCharWasSpace = true;
 
-  let node;
-  while ((node = walker.nextNode())) {
-    if (typeof range.intersectsNode === 'function' && !range.intersectsNode(node)) {
-      continue;
-    }
-    const parentEl = node.parentElement;
-    if (parentEl && (parentEl.closest('.endOfContent') || parentEl.closest('.pdf-page-badge'))) {
-      continue;
-    }
+  for (const node of collectTextNodes()) {
+    const layerEl = getLayerContainer(node);
+    if (!layerEl) continue;
+    if (containerEl && !containerEl.contains(layerEl)) continue;
 
     const fullText = node.nodeValue || '';
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : fullText.length;
+    if (end <= start) continue;
     const slice = fullText.slice(start, end);
     if (!slice) continue;
 
-    let rect = null;
+    const parentEl = node.parentElement;
+    const pageWrapper = layerEl.closest('.pdf-page-wrapper');
+    let sliceBounds = null;
+    let clientRects = [];
+
     try {
       const subRange = document.createRange();
       subRange.setStart(node, start);
       subRange.setEnd(node, end);
-      const r = subRange.getBoundingClientRect();
-      if (r && (r.width > 0 || r.height > 0)) rect = r;
+      clientRects = Array.from(subRange.getClientRects()).filter((r) => r && r.width > 0.4 && r.height > 1);
+      const b = subRange.getBoundingClientRect();
+      if (b && (b.width > 0 || b.height > 0)) sliceBounds = b;
     } catch {
-      // Fallback to parent rect
-    }
-    if (!rect) {
-      const pr = parentEl?.getBoundingClientRect?.();
-      if (pr && (pr.width > 0 || pr.height > 0)) rect = pr;
+      // Fallback below
     }
 
-    if (parts.length > 0 && rect && prevRect) {
+    if (!sliceBounds) {
+      const pr = parentEl?.getBoundingClientRect?.();
+      if (pr && (pr.width > 0 || pr.height > 0)) sliceBounds = pr;
+    }
+    if (clientRects.length === 0 && /\S/.test(slice) && sliceBounds && sliceBounds.width > 0.4 && sliceBounds.height > 1) {
+      clientRects = [sliceBounds];
+    }
+
+    if (pageWrapper && clientRects.length > 0) {
+      let wpRect = wrapperRectCache.get(pageWrapper);
+      if (!wpRect) {
+        wpRect = pageWrapper.getBoundingClientRect();
+        wrapperRectCache.set(pageWrapper, wpRect);
+      }
+      const borderLeft = pageWrapper.clientLeft || 0;
+      const borderTop = pageWrapper.clientTop || 0;
+      let pageList = rawRectsByPage.get(pageWrapper);
+      if (!pageList) {
+        pageList = [];
+        rawRectsByPage.set(pageWrapper, pageList);
+      }
+      for (const r of clientRects) {
+        pageList.push({
+          left: r.left - wpRect.left - borderLeft,
+          top: r.top - wpRect.top - borderTop,
+          width: r.width,
+          height: Math.max(10, r.height)
+        });
+      }
+    }
+
+    if (parts.length > 0 && sliceBounds && prevRect) {
       const startsWithSpace = /^\s/.test(slice);
-      const lineWrapped = Math.abs(rect.top - prevRect.top) > 4;
-      const wordGapped = rect.left - prevRect.right > 2;
+      const lineWrapped = Math.abs(sliceBounds.top - prevRect.top) > 4;
+      const wordGapped = sliceBounds.left - prevRect.right > 2;
       if (!lastCharWasSpace && !startsWithSpace && (lineWrapped || wordGapped)) {
         parts.push(' ');
       }
@@ -98,11 +222,45 @@ export function getCleanSelectionText(selection) {
 
     parts.push(slice);
     lastCharWasSpace = /\s$/.test(slice);
-    if (rect) prevRect = rect;
+    if (sliceBounds) prevRect = sliceBounds;
   }
 
-  const joined = parts.join('');
-  return joined ? cleanJoinedSelectionString(joined) : cleanJoinedSelectionString(selection.toString());
+  const text = cleanJoinedSelectionString(parts.join(''));
+  const rectsByPage = new Map();
+  for (const [pw, list] of rawRectsByPage.entries()) {
+    const merged = mergeSelectionRects(list);
+    if (merged.length > 0) rectsByPage.set(pw, merged);
+  }
+
+  let anchorRect = null;
+  try {
+    const r = range.getBoundingClientRect();
+    if (r && (r.width > 0 || r.height > 0)) anchorRect = r;
+  } catch {
+    anchorRect = null;
+  }
+
+  const hasValidChars = text.length >= 2 && /[\p{L}\p{N}]/u.test(text);
+  const valid = hasValidChars && (!containerEl || rectsByPage.size > 0);
+  return { valid, text: valid ? text : '', rectsByPage, anchorRect };
+}
+
+/**
+ * Geometry-aware DOM Selection reader: walks intersecting text nodes in Range,
+ * inserts spaces across visual line wraps (>4px vertical diff) and word gaps (>2px horizontal diff),
+ * rejoins hyphenated breaks, and cleans punctuation spacing.
+ */
+export function getCleanSelectionText(selection, containerEl = null) {
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return '';
+  if (typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') {
+    return cleanJoinedSelectionString(selection.toString());
+  }
+  const range = selection.getRangeAt(0);
+  const layer = getLayerContainer(range?.startContainer) || getLayerContainer(range?.endContainer);
+  if (layer) {
+    return inspectSelectionRange(selection, containerEl).text;
+  }
+  return cleanJoinedSelectionString(selection.toString());
 }
 
 /**
@@ -374,6 +532,69 @@ export class SelectionManager {
     return { word, contextSentence, rect, range };
   }
 
+  clearHighlightOverlay() {
+    if (!this.containerEl) return;
+    const layers = this.containerEl.querySelectorAll('.bp-selection-layer');
+    layers.forEach((layer) => {
+      layer.innerHTML = '';
+    });
+  }
+
+  renderHighlightOverlay(selection) {
+    if (!this.containerEl) return { valid: false, text: '', rectsByPage: new Map(), anchorRect: null };
+    const info = inspectSelectionRange(selection, this.containerEl);
+
+    const existingLayers = this.containerEl.querySelectorAll('.bp-selection-layer');
+    existingLayers.forEach((layer) => {
+      const pw = layer.closest('.pdf-page-wrapper');
+      if (!pw || !info.rectsByPage.has(pw)) {
+        layer.innerHTML = '';
+      }
+    });
+
+    for (const [pageWrapper, rects] of info.rectsByPage.entries()) {
+      let layer = pageWrapper.querySelector('.bp-selection-layer');
+      if (!layer) {
+        layer = document.createElement('div');
+        layer.className = 'bp-selection-layer';
+        layer.setAttribute('aria-hidden', 'true');
+        const textLayer = pageWrapper.querySelector('.textLayer');
+        if (textLayer) {
+          pageWrapper.insertBefore(layer, textLayer);
+        } else {
+          pageWrapper.appendChild(layer);
+        }
+      }
+      const frag = document.createDocumentFragment();
+      for (const r of rects) {
+        const div = document.createElement('div');
+        div.className = 'bp-selection-rect';
+        div.style.left = `${r.left}px`;
+        div.style.top = `${r.top}px`;
+        div.style.width = `${r.width}px`;
+        div.style.height = `${r.height}px`;
+        frag.appendChild(div);
+      }
+      layer.innerHTML = '';
+      layer.appendChild(frag);
+    }
+
+    return info;
+  }
+
+  renderHighlightForRange(range) {
+    if (!range || range.collapsed) return null;
+    const pseudoSel = {
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => range,
+      anchorNode: range.startContainer,
+      focusNode: range.endContainer,
+      toString: () => range.toString()
+    };
+    return this.renderHighlightOverlay(pseudoSel);
+  }
+
   handleSelection(fromSelectionChange = false) {
     const state = stateManager.getState();
     if (!state.pdfDoc || !this.containerEl) return;
@@ -382,34 +603,21 @@ export class SelectionManager {
     clearTimeout(this.selectionDebounceTimer);
 
     this.selectionDebounceTimer = setTimeout(() => {
-      const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) {
+      const selection = typeof window !== 'undefined' ? window.getSelection() : null;
+      const info = this.renderHighlightOverlay(selection);
+      if (!info.valid || !info.text) {
         eventBus.emit('selection:cleared');
         return;
       }
 
-      const selectedText = getCleanSelectionText(selection);
-      if (!selectedText || selectedText.length < 2) {
+      const rect = info.anchorRect;
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
         eventBus.emit('selection:cleared');
         return;
       }
-
-      const anchorEl =
-        selection.anchorNode?.nodeType === 1
-          ? selection.anchorNode
-          : selection.anchorNode?.parentElement;
-      if (!anchorEl || !this.containerEl.contains(anchorEl)) return;
-
-      let rect = null;
-      try {
-        rect = selection.getRangeAt(0).getBoundingClientRect();
-      } catch {
-        return;
-      }
-      if (!rect || (rect.width === 0 && rect.height === 0)) return;
 
       const now = Date.now();
-      const sig = `${selectedText}|${Math.round(rect.left)}|${Math.round(rect.top)}`;
+      const sig = `${info.text}|${Math.round(rect.left)}|${Math.round(rect.top)}`;
       if (sig === this.lastSignature && now - this.lastTimestamp < 650) {
         return;
       }
@@ -417,7 +625,7 @@ export class SelectionManager {
       this.lastTimestamp = now;
 
       const contextSentence = sanitizeExtractedText(this.extractSurroundingContext(selection));
-      eventBus.emit('selection:text', { text: selectedText, contextSentence, rect });
+      eventBus.emit('selection:text', { text: info.text, contextSentence, rect });
     }, delay);
   }
 }
