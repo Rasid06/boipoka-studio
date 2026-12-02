@@ -13,6 +13,8 @@
 .pdf-page-wrapper {
   position: relative;
   margin: 0 auto 32px auto;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
   border: 1px solid rgba(255, 255, 255, 0.05);
   box-shadow: 0 22px 52px -12px rgba(0, 0, 0, 0.65), 0 4px 18px -2px rgba(0, 0, 0, 0.36);
   border-radius: 10px;
@@ -30,9 +32,11 @@
 .textLayer {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  opacity: 0.28;
+  overflow: clip;
+  opacity: 1;
   line-height: 1.0;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
@@ -42,8 +46,7 @@
   pointer-events: auto;
 }
 
-.textLayer span,
-.textLayer br {
+.textLayer :is(span, br):not(.markedContent) {
   color: transparent;
   position: absolute;
   white-space: pre;
@@ -53,8 +56,22 @@
   user-select: text;
 }
 
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
+
 .textLayer ::selection {
-  background: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.34);
   color: transparent;
 }
 

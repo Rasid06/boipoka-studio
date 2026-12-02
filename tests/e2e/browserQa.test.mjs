@@ -775,6 +775,30 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
         { timeout: 5000 }
       );
 
+      // Verify PDF.js v6 TextLayer .endOfContent prevents drag-into-gap selection from jumping across the page
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="2"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 10000
+      });
+      await page.waitForTimeout(220);
+      const dragSpan = await page.evaluate(() => {
+        const tl = document.querySelector('.pdf-page-wrapper[data-page-number="2"] .textLayer');
+        const spans = Array.from(tl?.querySelectorAll(':scope > span:not(.markedContent)') || []);
+        const target = spans.find((s) => (s.textContent || '').includes('By late afternoon'));
+        if (!target) return null;
+        target.scrollIntoView({ behavior: 'auto', block: 'center' });
+        const r = target.getBoundingClientRect();
+        return { left: r.left, top: r.top, bottom: r.bottom, height: r.height };
+      });
+      assert.ok(dragSpan, 'Page 2 line span must exist for drag selection verification');
+      await page.waitForTimeout(150);
+      await page.mouse.move(dragSpan.left + 18, dragSpan.top + dragSpan.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(dragSpan.left + 210, dragSpan.bottom + 3, { steps: 8 });
+      const draggedText = await page.evaluate(() => window.getSelection()?.toString() || '');
+      await page.mouse.up();
+      assert.ok(draggedText.length > 5 && draggedText.length < 100, `Gap drag must stay on target line instead of jumping down page (got length=${draggedText.length})`);
+
       // Step 8 Large PDF Virtualization Test: 255-page PDF at 174% zoom keeps <=5 canvases in DOM memory
       const bigPdf = buildMultiPagePdf(255);
       await page.locator('#pdfFileInput').setInputFiles({

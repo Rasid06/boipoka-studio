@@ -480,7 +480,11 @@ export class PdfRenderer {
       textLayerDiv.className = 'textLayer';
       textLayerDiv.style.width = `${cssWidth}px`;
       textLayerDiv.style.height = `${cssHeight}px`;
-      textLayerDiv.style.setProperty('--scale-factor', state.scale);
+      const resolvedScale = String(viewport.scale || state.scale);
+      textLayerDiv.style.setProperty('--scale-factor', resolvedScale);
+      textLayerDiv.style.setProperty('--total-scale-factor', resolvedScale);
+      textLayerDiv.style.setProperty('--scale-round-x', '1px');
+      textLayerDiv.style.setProperty('--scale-round-y', '1px');
 
       const badge = wrapper.querySelector('.pdf-page-badge');
       wrapper.innerHTML = '';
@@ -491,21 +495,26 @@ export class PdfRenderer {
 
       const pdfjs = typeof globalThis !== 'undefined' ? globalThis.pdfjsLib : null;
       if (orderedText.length > 0 && pdfjs?.TextLayer) {
-      textLayerDiv.style.setProperty('--total-scale-factor', String(viewport.scale || state.scale));
-      const textLayer = new pdfjs.TextLayer({
-        textContentSource: textContent,
-        container: textLayerDiv,
-        viewport
-      });
-      await textLayer.render();
-    } else if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
-      await pdfjs.renderTextLayer({
-        textContentSource: textContent,
-        container: textLayerDiv,
-        viewport,
-        textDivs: []
-      }).promise;
-    }
+        const textLayer = new pdfjs.TextLayer({
+          textContentSource: textContent,
+          container: textLayerDiv,
+          viewport
+        });
+        await textLayer.render();
+      } else if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
+        await pdfjs.renderTextLayer({
+          textContentSource: textContent,
+          container: textLayerDiv,
+          viewport,
+          textDivs: []
+        }).promise;
+      }
+
+      if (orderedText.length > 0 && !textLayerDiv.querySelector('.endOfContent')) {
+        const endOfContent = document.createElement('div');
+        endOfContent.className = 'endOfContent';
+        textLayerDiv.appendChild(endOfContent);
+      }
 
       if (!usability.isUsable) {
         const preservedOverlay = this.ocrOverlays.get(pageNum);

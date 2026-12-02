@@ -340,6 +340,28 @@ export class ReaderUI {
       { passive: true }
     );
 
+    // PDF.js v6 TextLayer drag-selection stabilizer (.selecting + .endOfContent)
+    this._activeSelectingLayer = null;
+    this.els.pdfPagesContainer?.addEventListener('pointerdown', (e) => {
+      const tl = e.target?.closest?.('.textLayer');
+      if (tl) {
+        if (this._activeSelectingLayer && this._activeSelectingLayer !== tl) {
+          this._activeSelectingLayer.classList.remove('selecting');
+        }
+        this._activeSelectingLayer = tl;
+        tl.classList.add('selecting');
+      }
+    });
+    const clearSelectingLayer = () => {
+      if (this._activeSelectingLayer) {
+        this._activeSelectingLayer.classList.remove('selecting');
+        this._activeSelectingLayer = null;
+      }
+    };
+    window.addEventListener('pointerup', clearSelectingLayer);
+    window.addEventListener('pointercancel', clearSelectingLayer);
+    window.addEventListener('blur', clearSelectingLayer);
+
     // Selection Listeners
     this.els.readerViewport?.addEventListener('mouseup', () => selectionManager.handleSelection(false));
     document.addEventListener('selectionchange', () => {
