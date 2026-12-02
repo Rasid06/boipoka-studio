@@ -19,7 +19,7 @@ function boipokaVendorAssetsPlugin() {
 
   function getVendorFileMap() {
     const map = new Map();
-    map.set('/vendor/pdfjs/pdf.worker.min.js', path.join(rootDir, 'node_modules/pdfjs-dist/build/pdf.worker.min.js'));
+    map.set('/vendor/pdfjs/pdf.worker.min.js', path.join(rootDir, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs'));
     map.set('/vendor/tesseract/worker.min.js', path.join(rootDir, 'node_modules/tesseract.js/dist/worker.min.js'));
 
     const tessCoreDir = path.join(rootDir, 'node_modules/tesseract.js-core');
@@ -72,7 +72,7 @@ export default defineConfig(({ mode }) => ({
     }
   },
   optimizeDeps: {
-    include: ['pdfjs-dist/build/pdf.js', 'jspdf', 'lucide']
+    include: ['pdfjs-dist/build/pdf.mjs', 'jspdf', 'lucide']
   },
   build: {
     outDir: 'dist',

@@ -490,14 +490,22 @@ export class PdfRenderer {
       if (badge) wrapper.appendChild(badge);
 
       const pdfjs = typeof globalThis !== 'undefined' ? globalThis.pdfjsLib : null;
-      if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
-        await pdfjs.renderTextLayer({
-          textContentSource: textContent,
-          container: textLayerDiv,
-          viewport,
-          textDivs: []
-        }).promise;
-      }
+      if (orderedText.length > 0 && pdfjs?.TextLayer) {
+      textLayerDiv.style.setProperty('--total-scale-factor', String(viewport.scale || state.scale));
+      const textLayer = new pdfjs.TextLayer({
+        textContentSource: textContent,
+        container: textLayerDiv,
+        viewport
+      });
+      await textLayer.render();
+    } else if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
+      await pdfjs.renderTextLayer({
+        textContentSource: textContent,
+        container: textLayerDiv,
+        viewport,
+        textDivs: []
+      }).promise;
+    }
 
       if (!usability.isUsable) {
         const preservedOverlay = this.ocrOverlays.get(pageNum);

@@ -204,7 +204,7 @@ export async function ensurePdfJsLoaded() {
     }
     return _cachedPdfJs;
   }
-  const mod = await import('pdfjs-dist/build/pdf.js');
+  const mod = await import('pdfjs-dist/build/pdf.mjs');
   const lib = mod?.getDocument ? mod : mod?.default || mod;
   if (lib?.GlobalWorkerOptions) {
     lib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
