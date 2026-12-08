@@ -11,30 +11,47 @@ import {
   BookmarkPlus,
   BookOpen,
   BookOpenText,
+  Camera,
   CheckCircle,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   Copy,
   Download,
+  Eye,
   FileText,
   FileUp,
   FolderOpen,
+  GraduationCap,
+  HelpCircle,
+  Highlighter,
   Info,
   Languages,
   Layers,
   ListChecks,
+  ListTree,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
   Moon,
+  NotebookPen,
+  Pause,
+  Play,
+  Quote,
   ScanText,
   ScrollText,
   Search,
   Settings2,
   ShieldCheck,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
+  Star,
   Sun,
   Trash2,
   Upload,
+  Users,
   Volume2,
   X,
   ZoomIn,
@@ -52,30 +69,47 @@ const BUNDLED_LUCIDE_ICONS = {
   BookmarkPlus,
   BookOpen,
   BookOpenText,
+  Camera,
   CheckCircle,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   Copy,
   Download,
+  Eye,
   FileText,
   FileUp,
   FolderOpen,
+  GraduationCap,
+  HelpCircle,
+  Highlighter,
   Info,
   Languages,
   Layers,
   ListChecks,
+  ListTree,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
   Moon,
+  NotebookPen,
+  Pause,
+  Play,
+  Quote,
   ScanText,
   ScrollText,
   Search,
   Settings2,
   ShieldCheck,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
+  Star,
   Sun,
   Trash2,
   Upload,
+  Users,
   Volume2,
   X,
   ZoomIn,
@@ -101,8 +135,11 @@ import { languageUI } from './languageUI.js';
 import { libraryUI } from './libraryUI.js';
 import { qualityUI } from './qualityUI.js';
 import { readerUI } from './readerUI.js';
+import { readerToolsUI } from './readerToolsUI.js';
 import { settingsUI } from './settingsUI.js';
+import { splitViewUI } from './splitViewUI.js';
 import { translationUI } from './translationUI.js';
+import { epubReader, isEpubFile } from '../epub/epubReader.js';
 import { pdfManager } from '../pdf/pdfManager.js';
 
 export class AppUI {
@@ -125,6 +162,8 @@ export class AppUI {
       bottomOverflowMenu: document.getElementById('bottomOverflowMenu'),
       sidebarResizer: document.getElementById('sidebarResizer'),
       dividerCollapseBtn: document.getElementById('dividerCollapseBtn'),
+      sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+      studioFabBtn: document.getElementById('studioFabBtn'),
 
       modeBookAiBtn: document.getElementById('modeBookAiBtn'),
       modeBasicBtn: document.getElementById('modeBasicBtn'),
@@ -206,6 +245,13 @@ export class AppUI {
     languageUI.init();
     qualityUI.init();
     settingsUI.init();
+    splitViewUI.init({
+      onOpenQuizTab: () => {
+        this.setSidebarVisible(true);
+        this.switchSidebarTab('quiz');
+      }
+    });
+    readerToolsUI.init();
     libraryUI.init({
       onSaveWord: (entry) => this.saveWordToWordbook(entry),
       onOpenVoiceStudio: () => {
@@ -213,12 +259,11 @@ export class AppUI {
         setTimeout(() => document.getElementById('bnVoiceSelect')?.focus(), 80);
       },
       onOpenSidebarTab: (tab) => {
-        this.els.vocabSidebar?.classList.remove('hidden');
-        this.els.vocabSidebar?.classList.add('flex');
-        stateManager.getState().ui.sidebarOpen = true;
+        this.setSidebarVisible(true);
         this.switchSidebarTab(tab);
       },
-      onOpenFile: (file) => pdfManager.loadFromFile(file)
+      onOpenFile: (file) => (isEpubFile(file) ? epubReader.loadFromFile(file) : pdfManager.loadFromFile(file)),
+      onOpenEpubBuffer: (buf, name) => epubReader.loadFromArrayBuffer(buf, name)
     });
     document.getElementById('menuBackToLibraryBtn')?.addEventListener('click', () => {
       libraryUI.showLibraryView();
@@ -419,9 +464,7 @@ export class AppUI {
       if (action === 'ocr') {
         ocrManager.enqueue(state.currentPage, { includeNeighbors: true });
       } else if (action === 'translate-page' || action === 'summarize-page') {
-        this.els.vocabSidebar?.classList.remove('hidden');
-        this.els.vocabSidebar?.classList.add('flex');
-        state.ui.sidebarOpen = true;
+        this.setSidebarVisible(true);
         this.switchSidebarTab('pageai');
         translationManager.runPageAi(action === 'translate-page' ? 'translate' : 'summary', state.currentPage);
       }
@@ -473,22 +516,18 @@ export class AppUI {
     }
 
     const setSidebarVisible = (visible) => {
-      if (!this.els.vocabSidebar) return;
-      this.els.vocabSidebar.classList.toggle('hidden', !visible);
-      this.els.vocabSidebar.classList.toggle('flex', visible);
-      this.els.vocabSidebar.classList.toggle('sm:flex', visible);
-      stateManager.getState().ui.sidebarOpen = visible;
-      if (this.els.dividerCollapseBtn) {
-        this.els.dividerCollapseBtn.style.transform = visible ? 'translateY(-50%)' : 'translateY(-50%) rotate(180deg)';
-      }
+      this.setSidebarVisible(visible);
     };
 
-    const isSidebarHidden = () => {
-      if (!this.els.vocabSidebar) return true;
-      return typeof window !== 'undefined' && window.getComputedStyle
-        ? window.getComputedStyle(this.els.vocabSidebar).display === 'none'
-        : this.els.vocabSidebar.classList.contains('hidden');
-    };
+    const isSidebarHidden = () => this.isSidebarHidden();
+
+    this.els.sidebarBackdrop?.addEventListener('click', () => setSidebarVisible(false));
+    this.els.studioFabBtn?.addEventListener('click', () => setSidebarVisible(true));
+    eventBus.on('pdf:loaded', () => this.syncStudioFabVisibility());
+    eventBus.on('epub:loaded', () => this.syncStudioFabVisibility());
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', () => this.syncStudioFabVisibility());
+    }
 
     this.els.headerBookmarksBtn?.addEventListener('click', () => {
       setSidebarVisible(true);
@@ -647,23 +686,66 @@ export class AppUI {
       const state = stateManager.getState();
 
       if (e.key === 'Escape') {
+        if (state.ui.zenMode) {
+          readerToolsUI.setZenMode(false);
+          return;
+        }
         audioPlayer.stop();
         translationUI.hideTooltip();
         settingsUI.close();
         closeHeaderMenus();
+        readerToolsUI.closeBookNavDrawer();
+        readerToolsUI.closeNotebookDrawer();
+        document.getElementById('highlightComposerModal')?.classList.add('hidden');
+        document.getElementById('eyeShieldPopover')?.classList.add('hidden');
         this.els.aboutModal?.classList.add('hidden');
         this.els.perfModal?.classList.add('hidden');
         document.getElementById('shelfAssignModal')?.classList.add('hidden');
-      } else if (state.pdfDoc && e.key === 'ArrowRight') {
+        if (window.innerWidth < 1024 && !this.isSidebarHidden()) {
+          this.setSidebarVisible(false);
+        } else if (splitViewUI.isOpen) {
+          splitViewUI.close();
+        }
+      } else if ((state.pdfDoc || state.activeFormat === 'EPUB') && e.key === 'ArrowRight') {
         pageManager.scrollToPage(state.currentPage + 1);
-      } else if (state.pdfDoc && e.key === 'ArrowLeft') {
+      } else if ((state.pdfDoc || state.activeFormat === 'EPUB') && e.key === 'ArrowLeft') {
         pageManager.scrollToPage(state.currentPage - 1);
-      } else if (state.pdfDoc && (e.key === '+' || e.key === '=')) {
+      } else if ((state.pdfDoc || state.activeFormat === 'EPUB') && (e.key === '+' || e.key === '=')) {
         pageManager.setZoom(state.scale + 0.15);
-      } else if (state.pdfDoc && e.key === '-') {
+      } else if ((state.pdfDoc || state.activeFormat === 'EPUB') && e.key === '-') {
         pageManager.setZoom(state.scale - 0.15);
       }
     });
+  }
+
+  isSidebarHidden() {
+    if (!this.els.vocabSidebar) return true;
+    return typeof window !== 'undefined' && window.getComputedStyle
+      ? window.getComputedStyle(this.els.vocabSidebar).display === 'none'
+      : this.els.vocabSidebar.classList.contains('hidden');
+  }
+
+  setSidebarVisible(visible) {
+    if (!this.els.vocabSidebar) return;
+    this.els.vocabSidebar.classList.toggle('hidden', !visible);
+    this.els.vocabSidebar.classList.toggle('flex', visible);
+    this.els.vocabSidebar.classList.toggle('lg:flex', visible);
+    stateManager.getState().ui.sidebarOpen = visible;
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1024;
+    this.els.sidebarBackdrop?.classList.toggle('hidden', !(visible && isNarrow));
+    if (this.els.dividerCollapseBtn) {
+      this.els.dividerCollapseBtn.style.transform = visible ? 'translateY(-50%)' : 'translateY(-50%) rotate(180deg)';
+    }
+    this.syncStudioFabVisibility();
+  }
+
+  syncStudioFabVisibility() {
+    if (!this.els.studioFabBtn || typeof window === 'undefined') return;
+    const state = stateManager.getState();
+    const hasBook = Boolean((state.pdfDoc || state.activeFormat === 'EPUB') && !state.ui.showingLibrary && !state.ui.zenMode);
+    const showFab = hasBook && window.innerWidth < 1024 && this.isSidebarHidden();
+    this.els.studioFabBtn.classList.toggle('hidden', !showFab);
+    this.els.studioFabBtn.classList.toggle('flex', showFab);
   }
 
   switchSidebarTab(tabName) {

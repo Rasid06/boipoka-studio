@@ -314,12 +314,6 @@ export class PdfRenderer {
       wrapper.dataset.pageNumber = String(pageNum);
       wrapper.style.width = `${dims.width}px`;
       wrapper.style.height = `${dims.height}px`;
-
-      const badge = document.createElement('div');
-      badge.className =
-        'pdf-page-badge absolute bottom-2 right-2.5 z-10 px-2 py-0.5 rounded bg-zinc-900/75 text-zinc-200 text-[10px] font-mono pointer-events-none select-none';
-      badge.textContent = `Page ${pageNum}`;
-      wrapper.appendChild(badge);
       fragment.appendChild(wrapper);
     }
     this.containerEl.appendChild(fragment);
@@ -488,12 +482,10 @@ export class PdfRenderer {
       textLayerDiv.style.setProperty('--scale-round-x', '1px');
       textLayerDiv.style.setProperty('--scale-round-y', '1px');
 
-      const badge = wrapper.querySelector('.pdf-page-badge');
       wrapper.innerHTML = '';
       wrapper.classList.remove('pdf-page-skeleton');
       wrapper.appendChild(canvas);
       wrapper.appendChild(textLayerDiv);
-      if (badge) wrapper.appendChild(badge);
 
       const pdfjs = typeof globalThis !== 'undefined' ? globalThis.pdfjsLib : null;
       let renderedTextDivs = null;

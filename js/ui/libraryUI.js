@@ -287,6 +287,13 @@ export class LibraryUI {
     this.els.epubReaderContainer?.classList.add('hidden');
     this.els.pdfSubToolbar?.classList.add('hidden');
     this.els.pdfSubToolbar?.classList.remove('flex');
+    const qBar = document.getElementById('readerQuickToolsBar');
+    qBar?.classList.add('hidden');
+    qBar?.classList.remove('flex');
+    const splitPane = document.getElementById('bilingualSplitPane');
+    splitPane?.classList.add('hidden');
+    splitPane?.classList.remove('flex');
+    document.getElementById('studioFabBtn')?.classList.add('hidden');
     this._setBackToLibraryVisible(false);
     this.renderAll();
   }
@@ -302,8 +309,18 @@ export class LibraryUI {
       this.els.pdfPagesContainer?.classList.remove('hidden');
       this.els.epubReaderContainer?.classList.add('hidden');
     }
-    this.els.pdfSubToolbar?.classList.remove('hidden');
-    this.els.pdfSubToolbar?.classList.add('flex');
+    if (!state.ui.zenMode) {
+      this.els.pdfSubToolbar?.classList.remove('hidden');
+      this.els.pdfSubToolbar?.classList.add('flex');
+      const qBar = document.getElementById('readerQuickToolsBar');
+      qBar?.classList.remove('hidden');
+      qBar?.classList.add('flex');
+    }
+    if (state.ui.splitViewOpen) {
+      const splitPane = document.getElementById('bilingualSplitPane');
+      splitPane?.classList.remove('hidden');
+      splitPane?.classList.add('flex');
+    }
     this._setBackToLibraryVisible(true);
   }
 

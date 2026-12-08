@@ -10,7 +10,10 @@ export function createInitialState() {
   const deviceProfile = detectDeviceCapabilities();
   return {
     // Document state
+    activeFormat: 'PDF', // 'PDF' | 'EPUB'
     pdfDoc: null,
+    epubBook: null,
+    bookOutline: [],
     pdfName: '',
     documentId: '',
     currentPage: 1,
@@ -135,7 +138,11 @@ export function createInitialState() {
     ui: {
       tooltipVisible: false,
       activeTab: 'lookup',
-      sidebarOpen: true
+      sidebarOpen: true,
+      showingLibrary: true,
+      zenMode: false,
+      splitViewOpen: false,
+      autoScrollActive: false
     }
   };
 }
@@ -156,7 +163,10 @@ class StateManager {
   }
 
   resetDocumentState() {
+    this.state.activeFormat = 'PDF';
     this.state.pdfDoc = null;
+    this.state.epubBook = null;
+    this.state.bookOutline = [];
     this.state.pdfName = '';
     this.state.documentId = '';
     this.state.currentPage = 1;

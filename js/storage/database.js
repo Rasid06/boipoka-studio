@@ -200,6 +200,10 @@ export const database = {
     return all.map((r) => r.value).filter((b) => !documentId || b.documentId === documentId);
   },
 
+  async deleteBookmark(id) {
+    return indexedDBManager.delete(IDB_STORES.BOOKMARKS, id);
+  },
+
   async saveHighlight(highlight) {
     return indexedDBManager.put(IDB_STORES.HIGHLIGHTS, highlight.id, highlight, {
       extraFields: { documentId: highlight.documentId || 'global' }
@@ -211,6 +215,10 @@ export const database = {
     return all.map((r) => r.value).filter((h) => !documentId || h.documentId === documentId);
   },
 
+  async deleteHighlight(id) {
+    return indexedDBManager.delete(IDB_STORES.HIGHLIGHTS, id);
+  },
+
   async saveNote(note) {
     return indexedDBManager.put(IDB_STORES.NOTES, note.id, note, {
       extraFields: { documentId: note.documentId || 'global' }
@@ -220,6 +228,10 @@ export const database = {
   async getNotes(documentId) {
     const all = await indexedDBManager.getAll(IDB_STORES.NOTES);
     return all.map((r) => r.value).filter((n) => !documentId || n.documentId === documentId);
+  },
+
+  async deleteNote(id) {
+    return indexedDBManager.delete(IDB_STORES.NOTES, id);
   },
 
   async getOcrResult(cacheKey) {

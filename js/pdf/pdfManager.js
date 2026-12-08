@@ -398,6 +398,10 @@ export class PdfManager {
       }
 
       textExtractor.clear();
+      state.activeFormat = 'PDF';
+      state.epubBook = null;
+      state.bookOutline = [];
+      state.ui.showingLibrary = false;
       state.pdfName = fileName || 'Document.pdf';
       state.documentId = contentHash;
       state.ocr.completedPages = new Set();
@@ -483,15 +487,31 @@ export class PdfManager {
         openMs: Math.round(openMs)
       });
 
+      const resumePage = state.currentPage;
+      if (resumePage > 1) {
+        pdfRenderer.lockVisibleTracking(600);
+      }
       await pdfRenderer.buildSkeletons();
-      pageManager.onPageChanged(state.currentPage);
-
-      if (state.currentPage > 1) {
-        setTimeout(() => pageManager.scrollToPage(state.currentPage, 'auto'), 120);
-        eventBus.emit('toast', `Resumed ${state.pdfName} at Page ${state.currentPage}`);
+      if (resumePage > 1) {
+        pageManager.scrollToPage(resumePage, 'auto', { keepAudio: true });
+        setTimeout(() => {
+          if (stateManager.getState().pdfDoc) {
+            pageManager.scrollToPage(resumePage, 'auto', { keepAudio: true });
+          }
+        }, 120);
+        eventBus.emit('toast', `Resumed ${state.pdfName} at Page ${resumePage}`);
       } else {
+        pageManager.onPageChanged(1);
         eventBus.emit('toast', `Loaded "${state.pdfName}" (${state.totalPages} pages • ${Math.round(openMs)}ms)`);
       }
+
+      // Non-blocking PDF Table of Contents (Outline) extraction
+      this.extractPdfOutline(state.pdfDoc).then((outline) => {
+        if (stateManager.getState().documentId === state.documentId) {
+          state.bookOutline = outline;
+          eventBus.emit('outline:updated', outline);
+        }
+      }).catch(() => {});
 
       // Run non-blocking automatic language detection on representative sample pages
       this.detectDocumentLanguage().catch(() => {});
@@ -549,6 +569,38 @@ export class PdfManager {
     state.detectedDocLanguage = summary;
     eventBus.emit('language:updated', summary);
     return summary;
+  }
+
+  async extractPdfOutline(pdfDoc) {
+    if (!pdfDoc || typeof pdfDoc.getOutline !== 'function') return [];
+    const raw = await pdfDoc.getOutline();
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+
+    const out = [];
+    const walk = async (items, depth = 0) => {
+      for (const it of items) {
+        let pageNum = 1;
+        try {
+          let dest = it.dest;
+          if (typeof dest === 'string' && typeof pdfDoc.getDestination === 'function') {
+            dest = await pdfDoc.getDestination(dest);
+          }
+          if (Array.isArray(dest) && dest[0] && typeof pdfDoc.getPageIndex === 'function') {
+            const idx = await pdfDoc.getPageIndex(dest[0]);
+            pageNum = Math.max(1, idx + 1);
+          }
+        } catch {
+          pageNum = 1;
+        }
+        const title = String(it.title || '').trim() || `Section (Page ${pageNum})`;
+        out.push({ title, pageNum, depth });
+        if (Array.isArray(it.items) && it.items.length > 0 && depth < 3) {
+          await walk(it.items, depth + 1);
+        }
+      }
+    };
+    await walk(raw, 0);
+    return out;
   }
 }
 

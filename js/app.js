@@ -10,6 +10,7 @@ import { lifecycleManager } from './core/lifecycleManager.js';
 import { stateManager } from './core/stateManager.js';
 import { ocrManager } from './ocr/ocrManager.js';
 import { initPdfWorker } from './pdf/pdfManager.js';
+import { epubReader } from './epub/epubReader.js';
 import { pdfRenderer } from './pdf/pdfRenderer.js';
 import { bookStore } from './library/bookStore.js';
 import { readingStats } from './library/readingStats.js';
@@ -103,6 +104,7 @@ function bootstrap() {
     audioPlayer.stop();
     ocrManager.terminate();
     pdfRenderer.cleanup();
+    epubReader.cleanup();
   });
 
   // Load synchronous local preferences first so UI renders immediately with zero async delay

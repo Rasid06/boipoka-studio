@@ -241,7 +241,7 @@ export class TranslationManager {
       uncertainLang: srcDetection.uncertain
     });
 
-    const pageRecord = state.pdfDoc ? textExtractor.pageTextCache.get(state.currentPage) : null;
+    const pageRecord = (state.pdfDoc || state.activeFormat === 'EPUB') ? textExtractor.pageTextCache.get(state.currentPage) : null;
     const contextInfo = buildTranslationContext({
       selectedText: lookupText,
       pageText: pageRecord?.text || '',
@@ -540,8 +540,8 @@ export class TranslationManager {
 
   async runPageAi(action = 'translate', requestedPageNum = null, options = {}) {
     const state = stateManager.getState();
-    if (!state.pdfDoc) {
-      eventBus.emit('toast', 'Please open a PDF or load the Sample Book first');
+    if (!state.pdfDoc && state.activeFormat !== 'EPUB') {
+      eventBus.emit('toast', 'Please open a PDF or EPUB book first');
       return null;
     }
 

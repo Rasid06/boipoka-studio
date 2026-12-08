@@ -8,6 +8,7 @@ import { database } from '../storage/database.js';
 import { bookStore } from '../library/bookStore.js';
 import { readingStats } from '../library/readingStats.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
+import { epubReader } from '../epub/epubReader.js';
 import { pdfRenderer } from './pdfRenderer.js';
 import { textExtractor } from './textExtractor.js';
 
@@ -18,11 +19,19 @@ class PageManager {
 
   scrollToPage(pageNum, behavior = null, options = {}) {
     const state = stateManager.getState();
-    if (!state.pdfDoc) return;
+    if (!state.pdfDoc && state.activeFormat !== 'EPUB') return;
     if (!options.keepAudio) audioPlayer.stop();
 
     const prevPage = state.currentPage || 1;
     const clamped = Math.max(1, Math.min(state.totalPages, Number(pageNum) || 1));
+
+    if (state.activeFormat === 'EPUB') {
+      state.currentPage = clamped;
+      epubReader.renderChapter(clamped, { scrollTop: true });
+      this.onPageChanged(clamped);
+      return;
+    }
+
     const resolvedBehavior = behavior || (Math.abs(clamped - prevPage) > 4 ? 'auto' : 'smooth');
     pdfRenderer.lockVisibleTracking(resolvedBehavior === 'smooth' ? 500 : 180);
 
@@ -44,10 +53,12 @@ class PageManager {
       readingStats.recordPageVisit(state.documentId, pageNum, state.totalPages);
       bookStore.hydrate().catch(() => {});
     }
-    pdfRenderer.evictDistantCanvases(pageNum);
-    pdfRenderer.ensureVisiblePagesRendered(pageNum);
-    textExtractor.evictFarPages(pageNum);
-    this.prewarmAdjacentPage(pageNum);
+    if (state.activeFormat !== 'EPUB') {
+      pdfRenderer.evictDistantCanvases(pageNum);
+      pdfRenderer.ensureVisiblePagesRendered(pageNum);
+      textExtractor.evictFarPages(pageNum);
+      this.prewarmAdjacentPage(pageNum);
+    }
     eventBus.emit('page:changed', { pageNum, totalPages: state.totalPages });
   }
 
@@ -69,12 +80,17 @@ class PageManager {
 
   setZoom(newScale) {
     const state = stateManager.getState();
-    if (!state.pdfDoc) return;
+    if (!state.pdfDoc && state.activeFormat !== 'EPUB') return;
     state.scale = Math.max(0.35, Math.min(3.0, Math.round(newScale * 100) / 100));
     if (state.documentId) {
       database.saveReadingProgress(state.documentId, state.currentPage, state.pdfName, state.scale).catch(() => {});
     }
     eventBus.emit('zoom:changed', state.scale);
+
+    if (state.activeFormat === 'EPUB') {
+      epubReader.renderChapter(state.currentPage, { scrollTop: false });
+      return;
+    }
 
     clearTimeout(this.zoomDebounceTimer);
     this.zoomDebounceTimer = setTimeout(async () => {
@@ -88,6 +104,10 @@ class PageManager {
 
   async fitToWidth() {
     const state = stateManager.getState();
+    if (state.activeFormat === 'EPUB') {
+      this.setZoom(1.25);
+      return;
+    }
     if (!state.pdfDoc || !pdfRenderer.viewportEl) return;
     const firstPage = await state.pdfDoc.getPage(1);
     const unscaled = firstPage.getViewport({ scale: 1 });

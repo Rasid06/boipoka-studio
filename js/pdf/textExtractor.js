@@ -282,6 +282,7 @@ export class TextExtractor {
   }
 
   evictFarPages(centerPage, radius = 20) {
+    if (stateManager.getState().activeFormat === 'EPUB') return;
     if (this.pageTextCache.size <= 30) return;
     for (const pageNum of Array.from(this.pageTextCache.keys())) {
       if (Math.abs(pageNum - centerPage) > radius) {

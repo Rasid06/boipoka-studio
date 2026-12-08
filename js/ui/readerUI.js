@@ -5,6 +5,7 @@
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { ocrManager } from '../ocr/ocrManager.js';
+import { epubReader, generateSampleEpubBuffer, isEpubFile } from '../epub/epubReader.js';
 import { pageManager } from '../pdf/pageManager.js';
 import { generateSampleLiteraryPdf, pdfManager } from '../pdf/pdfManager.js';
 import { pdfRenderer } from '../pdf/pdfRenderer.js';
@@ -60,13 +61,19 @@ export class ReaderUI {
       readerViewport: document.getElementById('readerViewport'),
       dragOverlay: document.getElementById('dragOverlay'),
       emptyStateContainer: document.getElementById('emptyStateContainer'),
+      epubReaderContainer: document.getElementById('epubReaderContainer'),
       pdfPagesContainer: document.getElementById('pdfPagesContainer'),
+      menuSampleEpubBtn: document.getElementById('menuSampleEpubBtn'),
       mobileTranslatePill: document.getElementById('mobileTranslatePill'),
       mobileTranslatePillText: document.getElementById('mobileTranslatePillText')
     };
 
     pdfRenderer.bindElements({
       containerEl: this.els.pdfPagesContainer,
+      viewportEl: this.els.readerViewport
+    });
+    epubReader.bindElements({
+      containerEl: this.els.epubReaderContainer,
       viewportEl: this.els.readerViewport
     });
     selectionManager.bindContainer(this.els.pdfPagesContainer);
@@ -87,7 +94,11 @@ export class ReaderUI {
     const onFile = (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      pdfManager.loadFromFile(file);
+      if (isEpubFile(file)) {
+        epubReader.loadFromFile(file);
+      } else {
+        pdfManager.loadFromFile(file);
+      }
       e.target.value = '';
     };
     this.els.pdfFileInput?.addEventListener('change', onFile);
@@ -99,6 +110,10 @@ export class ReaderUI {
     };
     this.els.headerSampleBtn?.addEventListener('click', loadSample);
     this.els.loadSampleBtn?.addEventListener('click', loadSample);
+    this.els.menuSampleEpubBtn?.addEventListener('click', async () => {
+      const buf = await generateSampleEpubBuffer();
+      await epubReader.loadFromArrayBuffer(buf, 'Echoes_of_the_Meghna_Sample.epub');
+    });
 
     // Drag & Drop
     let dragDepth = 0;
@@ -119,7 +134,11 @@ export class ReaderUI {
       this.els.dragOverlay?.classList.add('hidden');
       const file = e.dataTransfer?.files?.[0];
       if (file) {
-        pdfManager.loadFromFile(file);
+        if (isEpubFile(file)) {
+          epubReader.loadFromFile(file);
+        } else {
+          pdfManager.loadFromFile(file);
+        }
       }
     });
 
@@ -535,16 +554,22 @@ export class ReaderUI {
     });
 
     // EventBus subscriptions
-    eventBus.on('pdf:loaded', ({ fileName, totalPages, scale }) => {
+    const applyLoadedToolbarUI = ({ fileName, totalPages, scale, isEpub = false }) => {
       selectionManager.clearHighlightOverlay();
       if (this.els.docTitleLabel) {
         this.els.docTitleLabel.textContent = fileName;
         this.els.docTitleLabel.title = fileName;
       }
       this.els.emptyStateContainer?.classList.add('hidden');
-      this.els.pdfPagesContainer?.classList.remove('hidden');
-      this.els.pdfSubToolbar?.classList.remove('hidden');
-      this.els.pdfSubToolbar?.classList.add('flex');
+      this.els.pdfPagesContainer?.classList.toggle('hidden', isEpub);
+      this.els.epubReaderContainer?.classList.toggle('hidden', !isEpub);
+      if (this.els.subOcrPageBtn) {
+        this.els.subOcrPageBtn.disabled = isEpub;
+      }
+      if (!stateManager.getState().ui.zenMode) {
+        this.els.pdfSubToolbar?.classList.remove('hidden');
+        this.els.pdfSubToolbar?.classList.add('flex');
+      }
       this.els.readingProgressTrack?.classList.remove('hidden');
       if (this.els.totalPagesLabel) this.els.totalPagesLabel.textContent = totalPages;
       if (this.els.pageNumberInput) this.els.pageNumberInput.max = totalPages;
@@ -552,6 +577,18 @@ export class ReaderUI {
       if (this.els.zoomLevelLabel) this.els.zoomLevelLabel.textContent = pctLabel;
       if (this.els.mobileZoomPillLabel) this.els.mobileZoomPillLabel.textContent = pctLabel;
       if (this.els.mobileZoomPopoverPct) this.els.mobileZoomPopoverPct.textContent = pctLabel;
+    };
+
+    eventBus.on('pdf:loaded', ({ fileName, totalPages, scale }) => {
+      applyLoadedToolbarUI({ fileName, totalPages, scale, isEpub: false });
+    });
+
+    eventBus.on('epub:loaded', ({ fileName, totalPages, scale }) => {
+      applyLoadedToolbarUI({ fileName, totalPages, scale, isEpub: true });
+    });
+
+    eventBus.on('epub:requestChapter', (chapterNum) => {
+      pageManager.scrollToPage(chapterNum);
     });
 
     eventBus.on('pdf:visiblePageChanged', (pageNum) => {

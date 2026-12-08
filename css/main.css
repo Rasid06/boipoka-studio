@@ -137,6 +137,23 @@ body {
   filter: brightness(0.80) contrast(1.08);
 }
 
+/* Reflowable EPUB Paper Mode Surfaces */
+.theme-light .epub-chapter-card {
+  background-color: #ffffff;
+  color: #111827;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+.theme-sepia .epub-chapter-card {
+  background-color: #fbf5e8;
+  color: #292218;
+  border-color: rgba(120, 92, 52, 0.22);
+}
+.theme-amoled .epub-chapter-card {
+  background-color: #000000;
+  color: #f3f4f6;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
 /* Printed-Book Bengali & Multilingual Prose Styling (1.75+ line-height) */
 .bn-book-prose {
   font-family: var(--font-bn-book);

@@ -453,7 +453,7 @@ export class TranslationUI {
   }
 
   _isDesktopSplitView() {
-    if (typeof window === 'undefined' || window.innerWidth < 640 || !this.els.vocabSidebar) return false;
+    if (typeof window === 'undefined' || window.innerWidth < 1024 || !this.els.vocabSidebar) return false;
     const style = window.getComputedStyle?.(this.els.vocabSidebar);
     return style ? style.display !== 'none' : this.els.vocabSidebar.getBoundingClientRect().width > 0;
   }

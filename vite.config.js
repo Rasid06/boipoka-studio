@@ -14,7 +14,8 @@ function boipokaVendorAssetsPlugin() {
     '.js': 'application/javascript; charset=utf-8',
     '.wasm': 'application/wasm',
     '.svg': 'image/svg+xml',
-    '.css': 'text/css; charset=utf-8'
+    '.css': 'text/css; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8'
   };
 
   function getVendorFileMap() {
@@ -31,6 +32,7 @@ function boipokaVendorAssetsPlugin() {
       }
     }
     map.set('/assets/icons/boipoka-logo.svg', path.join(rootDir, 'assets/icons/boipoka-logo.svg'));
+    map.set('/manifest.webmanifest', path.join(rootDir, 'public/manifest.webmanifest'));
     return map;
   }
 
@@ -72,14 +74,26 @@ export default defineConfig(({ mode }) => ({
     }
   },
   optimizeDeps: {
-    include: ['pdfjs-dist/build/pdf.mjs', 'jspdf', 'lucide']
+    include: ['pdfjs-dist/build/pdf.mjs', 'jspdf', 'lucide', 'epubjs', 'jszip']
   },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: mode !== 'production',
+    chunkSizeWarningLimit: 600,
     commonjsOptions: {
       include: [/node_modules/]
+    },
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('epubjs') || id.includes('jszip') || id.includes('@xmldom')) return 'vendor-epub';
+            if (id.includes('jspdf')) return 'vendor-jspdf';
+            if (id.includes('lucide')) return 'vendor-icons';
+          }
+        }
+      }
     }
   }
 }));
