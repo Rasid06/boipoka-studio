@@ -898,11 +898,16 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
         mimeType: 'application/pdf',
         buffer: splitPdf
       });
-      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
-        state: 'attached',
-        timeout: 10000
-      });
-      await page.waitForTimeout(200);
+      await page.waitForFunction(
+        () => {
+          const titleOk = document.getElementById('docTitleLabel')?.textContent?.includes('split-kerning.pdf');
+          const spans = Array.from(document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .textLayer span'));
+          return Boolean(titleOk && spans.some((s) => (s.textContent || '').includes('abbed')));
+        },
+        null,
+        { timeout: 12000 }
+      );
+      await page.waitForTimeout(150);
       const splitBoxes = await page.evaluate(() => {
         const wrapper = document.querySelector('.pdf-page-wrapper[data-page-number="1"]');
         const tl = wrapper?.querySelector('.textLayer');
@@ -1212,6 +1217,242 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
 
       assert.deepEqual(pageErrors, [], `Unexpected page errors in mobile scroll E2E test: ${pageErrors.join('; ')}`);
       await context.close();
+    });
+
+    await t.test('7. Word selection regressions: desktop 1-click Tap mode, curly apostrophes, double-hyphen boundaries & mobile tap highlight persistence', async () => {
+      const wordBugPdf = (() => {
+        const objects = [
+          '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+          '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+          '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R /F2 6 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+          '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>\nendobj\n'
+        ];
+        // \222 in WinAnsiEncoding is U+2019 right single quotation mark (curly apostrophe ’)
+        const stream = [
+          'BT /F1 14 Tf 72 720 Td (Mariam waited quietly inside the first paragraph.) Tj ET',
+          'BT /F1 14 Tf 72 670 Td (gr) Tj ET',
+          'BT /F2 14 Tf 83.4 670 Td (abbed) Tj ET',
+          'BT /F1 14 Tf 132 670 Td (didn\\222t) Tj ET',
+          'BT /F1 14 Tf 186 670 Td (harami--bastard--meant) Tj ET',
+          'BT /F1 14 Tf 72 620 Td (Later Mariam understood the full sting of every word.) Tj ET'
+        ].join('\n');
+        objects.push(`5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
+        objects.push('6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n');
+        let pdf = '%PDF-1.4\n';
+        const offsets = [0];
+        for (const o of objects) {
+          offsets.push(Buffer.byteLength(pdf, 'latin1'));
+          pdf += o;
+        }
+        const xref = Buffer.byteLength(pdf, 'latin1');
+        pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+        for (let i = 1; i <= objects.length; i++) {
+          pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+        }
+        pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+        return Buffer.from(pdf, 'latin1');
+      })();
+
+      // A. Desktop 1-click Tap word lookup, curly apostrophe, double-hyphen boundary, paragraph-anchored context & margin clear
+      const desktopCtx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+      const page = await desktopCtx.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
+      await page.locator('#emptyFileInput').setInputFiles({
+        name: 'word-selection-bugs.pdf',
+        mimeType: 'application/pdf',
+        buffer: wordBugPdf
+      });
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 12000
+      });
+      await page.waitForTimeout(220);
+
+      const coords = await page.evaluate(() => {
+        const tl = document.querySelector('.pdf-page-wrapper[data-page-number="1"] .textLayer');
+        const spans = Array.from(tl?.querySelectorAll('span') || []);
+        const anchorSpan = spans.find((s) => (s.textContent || '').includes('abbed'));
+        anchorSpan?.scrollIntoView({ behavior: 'instant', block: 'center' });
+        const findCharBox = (predicate, subText) => {
+          const sp = spans.find((s) => predicate(s.textContent || ''));
+          if (!sp || !sp.firstChild) return null;
+          const txt = sp.textContent || '';
+          const idx = subText ? txt.indexOf(subText) : 0;
+          const r = document.createRange();
+          r.setStart(sp.firstChild, Math.max(0, idx));
+          r.setEnd(sp.firstChild, Math.min(txt.length, Math.max(1, idx + (subText ? subText.length : txt.length))));
+          const b = r.getBoundingClientRect();
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2, left: b.left };
+        };
+        return {
+          abbed: findCharBox((t) => t.includes('abbed'), 'abbed'),
+          didntTail: findCharBox((t) => /didn/i.test(t), 't'),
+          bastard: findCharBox((t) => t.includes('bastard'), 'bastard'),
+          secondMariam: findCharBox((t) => t.includes('Later Mariam'), 'Mariam'),
+          grLeft: findCharBox((t) => t === 'gr', 'gr')
+        };
+      });
+      assert.ok(coords.abbed && coords.didntTail && coords.bastard && coords.secondMariam && coords.grLeft);
+
+      // Enable Tap Word Mode on non-touch desktop so 1-click word lookup is active
+      if ((await page.getAttribute('#tapWordModeBtn', 'aria-pressed')) !== 'true') {
+        await page.click('#tapWordModeBtn');
+      }
+      assert.equal(await page.getAttribute('#tapWordModeBtn', 'aria-pressed'), 'true');
+
+      // 1) Single-clicking split-kerning "abbed" selects & highlights full "grabbed" and persists highlight
+      await page.mouse.click(coords.abbed.x, coords.abbed.y);
+      await page.waitForFunction(
+        () => {
+          const contentVisible = !document.getElementById('sidebarLookupContent')?.classList.contains('hidden');
+          const title = (document.getElementById('sbWordTitle')?.textContent || '').trim().toLowerCase();
+          return contentVisible && title === 'grabbed';
+        },
+        null,
+        { timeout: 6000 }
+      );
+      await page.waitForTimeout(120);
+      const afterSingleClick = await page.evaluate(() => ({
+        rectCount: document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length,
+        miniVisible: !document.getElementById('selectionMiniBar')?.classList.contains('hidden'),
+        ctxText: document.getElementById('sbBookContextText')?.textContent || '',
+        banglaText: (document.getElementById('sbBanglaMeaning')?.textContent || '').trim()
+      }));
+      assert.ok(afterSingleClick.rectCount >= 1, 'Single-click Tap highlight must persist without being wiped by mouseup/selectionchange');
+      assert.equal(afterSingleClick.miniVisible, true, 'Desktop split-view mini-bar must appear on single-click word tap');
+      assert.ok(afterSingleClick.banglaText.length > 0, 'Word translation meaning must be non-empty');
+      assert.ok(afterSingleClick.ctxText.toLowerCase().includes('grabbed'), `Context sentence must rejoin split-kerning spans (got ${JSON.stringify(afterSingleClick.ctxText)})`);
+
+      // 2) Single-clicking curly-apostrophe "didn’t" on trailing 't extracts full "didn't"
+      await page.mouse.click(coords.didntTail.x, coords.didntTail.y);
+      await page.waitForFunction(
+        () => {
+          const contentVisible = !document.getElementById('sidebarLookupContent')?.classList.contains('hidden');
+          return contentVisible && (document.getElementById('sbWordTitle')?.textContent || '').trim().toLowerCase() === "didn't";
+        },
+        null,
+        { timeout: 6000 }
+      );
+
+      // 3) Single-clicking "bastard" inside "harami--bastard--meant" extracts strictly "bastard"
+      await page.mouse.click(coords.bastard.x, coords.bastard.y);
+      await page.waitForFunction(
+        () => {
+          const contentVisible = !document.getElementById('sidebarLookupContent')?.classList.contains('hidden');
+          return contentVisible && (document.getElementById('sbWordTitle')?.textContent || '').trim().toLowerCase() === 'bastard';
+        },
+        null,
+        { timeout: 6000 }
+      );
+
+      // 4) Single-clicking repeated word "Mariam" in paragraph 3 extracts paragraph 3's context sentence ("full sting"), not paragraph 1
+      await page.mouse.click(coords.secondMariam.x, coords.secondMariam.y);
+      await page.waitForFunction(
+        () => {
+          const contentVisible = !document.getElementById('sidebarLookupContent')?.classList.contains('hidden');
+          const title = (document.getElementById('sbWordTitle')?.textContent || '').trim();
+          const ctx = document.getElementById('sbBookContextText')?.textContent || '';
+          return contentVisible && title === 'Mariam' && ctx.includes('full sting');
+        },
+        null,
+        { timeout: 6000 }
+      );
+
+      // 5) Clicking empty margin clears highlight rects AND hides selectionMiniBar
+      await page.mouse.click(coords.grLeft.left - 22, coords.abbed.y);
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length === 0 &&
+          document.getElementById('selectionMiniBar')?.classList.contains('hidden'),
+        null,
+        { timeout: 5000 }
+      );
+
+      // 6) Toggling Tap OFF disables single-click lookup while keeping double-click word lookup active
+      await page.click('#tapWordModeBtn');
+      assert.equal(await page.getAttribute('#tapWordModeBtn', 'aria-pressed'), 'false');
+      await page.mouse.click(coords.abbed.x, coords.abbed.y);
+      await page.waitForTimeout(120);
+      const rectsWhenTapOff = await page.evaluate(
+        () => document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length
+      );
+      assert.equal(rectsWhenTapOff, 0, 'Single-click must not highlight words when Tap mode is toggled OFF');
+      await page.mouse.dblclick(coords.abbed.x, coords.abbed.y);
+      await page.waitForFunction(
+        () => (document.getElementById('sbWordTitle')?.textContent || '').trim().toLowerCase() === 'grabbed',
+        null,
+        { timeout: 6000 }
+      );
+
+      assert.deepEqual(pageErrors, [], `Unexpected desktop word-selection page errors: ${pageErrors.join('; ')}`);
+      await desktopCtx.close();
+
+      // B. Mobile Touchscreen 1-Tap word highlight & tooltip persistence across synthesized mouse/selectionchange events
+      const mobileCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true
+      });
+      const mPage = await mobileCtx.newPage();
+      const mErrors = [];
+      mPage.on('pageerror', (err) => mErrors.push(err.message));
+
+      await mPage.goto(baseUrl, { waitUntil: 'networkidle' });
+      await mPage.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
+      await mPage.locator('#emptyFileInput').setInputFiles({
+        name: 'word-selection-mobile.pdf',
+        mimeType: 'application/pdf',
+        buffer: wordBugPdf
+      });
+      await mPage.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 12000
+      });
+      await mPage.waitForTimeout(220);
+
+      const mCoords = await mPage.evaluate(() => {
+        const tl = document.querySelector('.pdf-page-wrapper[data-page-number="1"] .textLayer');
+        const spans = Array.from(tl?.querySelectorAll('span') || []);
+        const abbed = spans.find((s) => (s.textContent || '').includes('abbed'));
+        const gr = spans.find((s) => s.textContent === 'gr');
+        if (!abbed || !gr) return null;
+        abbed.scrollIntoView({ behavior: 'instant', block: 'center' });
+        const ar = abbed.getBoundingClientRect();
+        const grR = gr.getBoundingClientRect();
+        return { tapX: ar.left + ar.width / 2, tapY: ar.top + ar.height / 2, marginX: Math.max(4, grR.left - 18) };
+      });
+      assert.ok(mCoords, 'Mobile textLayer spans must render for touch tap test');
+
+      await mPage.touchscreen.tap(mCoords.tapX, mCoords.tapY);
+      await mPage.waitForSelector('#floatingTooltip:not(.hidden)', { timeout: 8000 });
+      await mPage.waitForTimeout(150);
+
+      const mobileTapAudit = await mPage.evaluate(() => ({
+        rectCount: document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length,
+        ttWord: (document.getElementById('ttEnglishText')?.textContent || '').trim().toLowerCase(),
+        ttVisible: !document.getElementById('floatingTooltip')?.classList.contains('hidden')
+      }));
+      assert.ok(mobileTapAudit.rectCount >= 1, 'Mobile touch tap highlight must remain visible after touchend + 150ms');
+      assert.equal(mobileTapAudit.ttWord, 'grabbed', 'Mobile touch tap on split span must translate full word "grabbed"');
+      assert.equal(mobileTapAudit.ttVisible, true);
+
+      // Tapping empty margin dismisses both highlight and mobile tooltip
+      await mPage.touchscreen.tap(mCoords.marginX, mCoords.tapY);
+      await mPage.waitForFunction(
+        () =>
+          document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length === 0 &&
+          document.getElementById('floatingTooltip')?.classList.contains('hidden'),
+        null,
+        { timeout: 5000 }
+      );
+
+      assert.deepEqual(mErrors, [], `Unexpected mobile word-selection page errors: ${mErrors.join('; ')}`);
+      await mobileCtx.close();
     });
   } finally {
     await browser.close();

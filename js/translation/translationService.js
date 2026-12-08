@@ -187,7 +187,7 @@ Return valid JSON with:
     });
 
     return {
-      translatedText: (data?.contextualTranslation || '').trim(),
+      translatedText: (data?.contextualTranslation || data?.translatedText || data?.bangla || '').trim(),
       coreMeanings: (data?.coreMeanings || '').trim(),
       pos: (data?.partOfSpeech || '').trim(),
       phonetic: (data?.phonetic || '').trim(),

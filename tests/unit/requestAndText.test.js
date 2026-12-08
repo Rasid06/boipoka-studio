@@ -18,6 +18,7 @@ import {
 } from '../../js/pdf/selectionManager.js';
 import { chunkTextBySentences } from '../../js/translation/chunkManager.js';
 import { prepareBanglaForTTS, sanitizeBanglaTtsText } from '../../js/utils/banglaTtsPrep.js';
+import { isSingleWordSelection, normalizeWordToken } from '../../js/utils/helpers.js';
 
 test('evaluateTextUsability distinguishes usable text from scanned/empty/corrupted text', () => {
   assert.equal(evaluateTextUsability('').isUsable, false);
@@ -199,4 +200,28 @@ test('normalizeTextContentForSelection reorders scrambled single-column PDF stre
     }).valid,
     false
   );
+});
+
+test('word extraction handles curly apostrophes, compound hyphens, double-hyphen boundaries, and Bengali tokens', () => {
+  assert.equal(normalizeWordToken('“didn’t,”'), "didn't");
+  assert.equal(normalizeWordToken('‘Mariam’s’'), "Mariam's");
+  assert.equal(isSingleWordSelection('didn’t'), true);
+  assert.equal(isSingleWordSelection('Jalil’s'), true);
+  assert.equal(isSingleWordSelection('blue-and-white'), true);
+  assert.equal(isSingleWordSelection('harami--bastard--meant'), false);
+  assert.equal(isSingleWordSelection('harami—bastard—meant'), false);
+
+  // Tapping on curly apostrophe or trailing 't / 's extracts full contraction/possessive
+  assert.equal(extractWordAroundOffset('But the jinn didn’t come', 17, 'en')?.word, "didn't");
+  assert.equal(extractWordAroundOffset('But the jinn didn’t come', 18, 'en')?.word, "didn't");
+  assert.equal(extractWordAroundOffset('slipped from Mariam’s fingers', 20, 'en')?.word, "Mariam's");
+
+  // Single hyphen stays joined; double hyphen / em-dash splits distinct words cleanly
+  assert.equal(extractWordAroundOffset('each blue-and-white porcelain', 9, 'en')?.word, 'blue-and-white');
+  assert.equal(extractWordAroundOffset('word harami--bastard--meant Nor', 15, 'en')?.word, 'bastard');
+  assert.equal(extractWordAroundOffset('word harami—bastard—meant Nor', 6, 'en')?.word, 'harami');
+
+  // Bengali multi-char and 1-char standalone words
+  assert.equal(extractWordAroundOffset('মারিয়াম ও নানা', 2, 'bn')?.word, 'মারিয়াম');
+  assert.equal(extractWordAroundOffset('মারিয়াম ও নানা', 9, 'bn')?.word, 'ও');
 });

@@ -191,7 +191,7 @@ export class AppUI {
       toastRetryBtn: document.getElementById('toastRetryBtn')
     };
 
-    readerUI.init({ onHideTooltip: () => translationUI.hideTooltip() });
+    readerUI.init({ onHideTooltip: (opts) => translationUI.hideTooltip(opts) });
     translationUI.init({
       onSaveWord: (entry) => this.toggleWordbookEntry(entry),
       onOpenSettings: () => settingsUI.open(),

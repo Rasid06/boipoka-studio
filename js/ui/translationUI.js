@@ -529,6 +529,9 @@ export class TranslationUI {
       }
     }
 
+    if (this.els.sbWordTitle && text) {
+      this.els.sbWordTitle.textContent = text;
+    }
     this.els.sidebarLookupEmpty?.classList.add('hidden');
     this.els.sidebarLookupContent?.classList.add('hidden');
     this.els.sidebarLookupError?.classList.add('hidden');
@@ -790,16 +793,18 @@ export class TranslationUI {
     tooltip.style.top = `${Math.round(top)}px`;
   }
 
-  hideTooltip() {
+  hideTooltip({ emitCleared = true } = {}) {
     stateManager.getState().ui.tooltipVisible = false;
     if (stateManager.getState().audioState.activeId === 'tooltip-lookup') {
       audioPlayer.stop();
     }
     this.els.floatingTooltip?.classList.add('hidden');
     this.hideMiniBar();
-    const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
-    if (!sel || sel.isCollapsed) {
-      eventBus.emit('selection:cleared');
+    if (emitCleared) {
+      const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
+      if (!sel || sel.isCollapsed) {
+        eventBus.emit('selection:cleared');
+      }
     }
   }
 

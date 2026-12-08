@@ -8,9 +8,23 @@ import { stateManager } from '../core/stateManager.js';
 import { normalizeWordToken } from '../utils/helpers.js';
 import { sanitizeExtractedText } from './textExtractor.js';
 
-const WORD_CHAR_RE = /[\p{L}\p{M}'-]/u;
+const LETTER_MARK_RE = /[\p{L}\p{M}]/u;
+const APOSTROPHE_RE = /['\u2018\u2019\u02BC\u2032]/;
+const SINGLE_HYPHEN_RE = /[-\u2010\u2011]/;
 const CJK_CHAR_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\u31F0-\u31FF]/;
 const KANA_RE = /[\u3040-\u30FF\u31F0-\u31FF]/;
+
+function isWordConnectorAt(str, idx) {
+  if (idx <= 0 || idx + 1 >= str.length) return false;
+  const ch = str[idx];
+  if (!APOSTROPHE_RE.test(ch) && !SINGLE_HYPHEN_RE.test(ch)) return false;
+  return LETTER_MARK_RE.test(str[idx - 1]) && LETTER_MARK_RE.test(str[idx + 1]);
+}
+
+function isWordCharAt(str, idx) {
+  if (idx < 0 || idx >= str.length) return false;
+  return LETTER_MARK_RE.test(str[idx]) || isWordConnectorAt(str, idx);
+}
 
 export function cleanJoinedSelectionString(raw) {
   let text = sanitizeExtractedText(String(raw || ''));
@@ -213,8 +227,11 @@ export function inspectSelectionRange(selection, containerEl = null) {
 
     if (parts.length > 0 && sliceBounds && prevRect) {
       const startsWithSpace = /^\s/.test(slice);
-      const lineWrapped = Math.abs(sliceBounds.top - prevRect.top) > 4;
-      const wordGapped = sliceBounds.left - prevRect.right > 2;
+      const refH = Math.min(sliceBounds.height || 14, prevRect.height || 14) || 14;
+      const lineWrapTol = Math.max(4, refH * 0.35);
+      const wordGapTol = Math.max(1.8, Math.min(6.5, refH * 0.16));
+      const lineWrapped = Math.abs(sliceBounds.top - prevRect.top) > lineWrapTol;
+      const wordGapped = sliceBounds.left - prevRect.right > wordGapTol;
       if (!lastCharWasSpace && !startsWithSpace && (lineWrapped || wordGapped)) {
         parts.push(' ');
       }
@@ -240,7 +257,8 @@ export function inspectSelectionRange(selection, containerEl = null) {
     anchorRect = null;
   }
 
-  const hasValidChars = text.length >= 2 && /[\p{L}\p{N}]/u.test(text);
+  const hasSingleScriptWord = CJK_CHAR_RE.test(text) || /[\u0980-\u09FF]/.test(text);
+  const hasValidChars = (text.length >= 2 || hasSingleScriptWord) && /[\p{L}\p{N}]/u.test(text);
   const valid = hasValidChars && (!containerEl || rectsByPage.size > 0);
   return { valid, text: valid ? text : '', rectsByPage, anchorRect };
 }
@@ -273,7 +291,7 @@ export function extractWordAroundOffset(text, rawOffset = 0, langHint = null) {
 
   let offset = Math.max(0, Math.min(Number(rawOffset) || 0, Math.max(0, str.length - 1)));
 
-  if (CJK_CHAR_RE.test(str[offset]) || (offset > 0 && CJK_CHAR_RE.test(str[offset - 1]) && !WORD_CHAR_RE.test(str[offset]))) {
+  if (CJK_CHAR_RE.test(str[offset]) || (offset > 0 && CJK_CHAR_RE.test(str[offset - 1]) && !isWordCharAt(str, offset))) {
     if (!CJK_CHAR_RE.test(str[offset]) && offset > 0) offset -= 1;
     const isJa = langHint === 'ja' || KANA_RE.test(str);
     const segLang = isJa ? 'ja' : 'zh';
@@ -304,23 +322,30 @@ export function extractWordAroundOffset(text, rawOffset = 0, langHint = null) {
 
   let start = offset;
   let end = start;
-  if (!WORD_CHAR_RE.test(str[start])) {
-    if (start > 0 && WORD_CHAR_RE.test(str[start - 1])) {
+  if (!isWordCharAt(str, start)) {
+    if (start > 0 && isWordCharAt(str, start - 1)) {
       start -= 1;
       end = start;
-    } else if (start + 1 < str.length && WORD_CHAR_RE.test(str[start + 1])) {
+    } else if (start + 1 < str.length && isWordCharAt(str, start + 1)) {
       start += 1;
       end = start;
     }
   }
-  if (!WORD_CHAR_RE.test(str[start])) return null;
+  if (!isWordCharAt(str, start)) return null;
 
-  while (start > 0 && WORD_CHAR_RE.test(str[start - 1])) start -= 1;
-  while (end < str.length && WORD_CHAR_RE.test(str[end])) end += 1;
+  while (start > 0 && isWordCharAt(str, start - 1)) start -= 1;
+  while (end < str.length && isWordCharAt(str, end)) end += 1;
 
   const word = normalizeWordToken(str.slice(start, end));
-  if (!word || word.length < 2) return null;
+  if (!word || (word.length < 2 && !/[\u0980-\u09FF]/.test(word))) return null;
   return { word, start, end, isCjk: false };
+}
+
+function normalizeForIndexSearch(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u02BC\u2032]/g, "'")
+    .replace(/[\u2010\u2011]/g, '-');
 }
 
 export class SelectionManager {
@@ -329,29 +354,102 @@ export class SelectionManager {
     this.selectionDebounceTimer = null;
     this.lastSignature = '';
     this.lastTimestamp = 0;
+    this.hasActiveTapHighlight = false;
   }
 
   bindContainer(containerEl) {
     this.containerEl = containerEl;
   }
 
-  _findContextSentence(textLayer, queryText, maxSideChars = 150) {
+  _makeSignature(text, rect) {
+    const norm = normalizeWordToken(text)?.toLowerCase() || String(text || '').trim().toLowerCase();
+    const lx = Math.round((rect?.left || 0) / 4) * 4;
+    const ty = Math.round((rect?.top || 0) / 4) * 4;
+    return `${norm}|${lx}|${ty}`;
+  }
+
+  recordTapLookup(word, rect) {
+    this.lastSignature = this._makeSignature(word, rect);
+    this.lastTimestamp = Date.now();
+  }
+
+  _buildLayerTextWithGeometry(textLayer) {
+    const spans = Array.from(textLayer.querySelectorAll('span')).filter(
+      (s) => !s.closest('.endOfContent') && !s.closest('.pdf-page-badge') && !s.closest('.bp-selection-layer')
+    );
+    if (spans.length === 0) {
+      return cleanJoinedSelectionString(textLayer.innerText || textLayer.textContent || '');
+    }
+
+    let hasGeometry = false;
+    const parts = [];
+    let prevRect = null;
+    let lastWasSpace = true;
+
+    for (const sp of spans) {
+      const txt = sp.textContent || '';
+      if (!txt) continue;
+      const r = sp.getBoundingClientRect?.();
+      if (r && (r.width > 0 || r.height > 0)) {
+        hasGeometry = true;
+        if (parts.length > 0 && prevRect) {
+          const startsWithSpace = /^\s/.test(txt);
+          const refH = Math.min(r.height || 14, prevRect.height || 14) || 14;
+          const lineWrapped = Math.abs(r.top - prevRect.top) > Math.max(4, refH * 0.35);
+          const wordGapped = r.left - prevRect.right > Math.max(1.8, Math.min(6.5, refH * 0.16));
+          if (!lastWasSpace && !startsWithSpace && (lineWrapped || wordGapped)) {
+            parts.push(' ');
+          }
+        }
+        prevRect = r;
+      } else if (parts.length > 0 && !lastWasSpace && !/^\s/.test(txt)) {
+        parts.push(' ');
+      }
+      parts.push(txt);
+      lastWasSpace = /\s$/.test(txt);
+    }
+
+    if (!hasGeometry) {
+      return cleanJoinedSelectionString(spans.map((s) => s.textContent || '').join(' '));
+    }
+    return cleanJoinedSelectionString(parts.join(''));
+  }
+
+  _findContextSentence(textLayer, queryText, maxSideChars = 150, anchorLineText = '') {
     try {
       if (!textLayer || !queryText) return '';
-      const spans = textLayer.querySelectorAll('span');
-      const rawLayerText = spans && spans.length > 0
-        ? Array.from(spans).map((s) => s.textContent || '').join(' ')
-        : (textLayer.innerText || textLayer.textContent || '');
-      const fullText = sanitizeExtractedText(rawLayerText).replace(/\s+/g, ' ').trim();
+      const fullText = this._buildLayerTextWithGeometry(textLayer);
       if (!fullText) return '';
 
-      const idx = fullText.toLowerCase().indexOf(queryText.toLowerCase());
+      const fullSearch = normalizeForIndexSearch(fullText);
+      const querySearch = normalizeForIndexSearch(queryText);
+      if (!querySearch) return '';
+
+      let searchFrom = 0;
+      if (anchorLineText) {
+        const cleanAnchor = normalizeForIndexSearch(cleanJoinedSelectionString(anchorLineText));
+        if (cleanAnchor.length >= querySearch.length) {
+          const anchorIdx = fullSearch.indexOf(cleanAnchor);
+          if (anchorIdx !== -1) searchFrom = Math.max(0, anchorIdx - 8);
+        }
+      }
+
+      let idx = fullSearch.indexOf(querySearch, searchFrom);
+      if (idx === -1 && searchFrom > 0) {
+        idx = fullSearch.indexOf(querySearch);
+      }
       if (idx === -1) return '';
 
       let s = idx;
       while (s > 0 && !/[।.!?؟。！？]/.test(fullText[s - 1]) && idx - s < maxSideChars) s--;
-      let eIdx = idx + queryText.length;
-      while (eIdx < fullText.length && !/[।.!?؟。！？]/.test(fullText[eIdx]) && eIdx - (idx + queryText.length) < maxSideChars) eIdx++;
+      let eIdx = idx + querySearch.length;
+      while (
+        eIdx < fullText.length &&
+        !/[।.!?؟。！？]/.test(fullText[eIdx]) &&
+        eIdx - (idx + querySearch.length) < maxSideChars
+      ) {
+        eIdx++;
+      }
       if (eIdx < fullText.length && /[।.!?؟。！？]/.test(fullText[eIdx])) eIdx++;
       return fullText.slice(s, eIdx).trim();
     } catch {
@@ -369,54 +467,150 @@ export class SelectionManager {
       if (!pageWrapper) return '';
 
       const textLayer = pageWrapper.querySelector('.textLayer') || pageWrapper.querySelector('.ocrTextOverlay');
-      const selected = getCleanSelectionText(selection);
+      const selected = getCleanSelectionText(selection, this.containerEl);
       return this._findContextSentence(textLayer, selected, 160);
     } catch {
       return '';
     }
   }
 
-  extractWordAtTapPoint(clientX, clientY) {
-    if (!this.containerEl || typeof document === 'undefined') return null;
+  _findBestCharOffsetInNode(textNode, clientX) {
+    const val = textNode?.nodeValue || '';
+    if (val.length <= 1 || typeof document === 'undefined') return 0;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    const probe = document.createRange();
+    for (let i = 0; i < val.length; i++) {
+      try {
+        probe.setStart(textNode, i);
+        probe.setEnd(textNode, i + 1);
+        const r = probe.getBoundingClientRect();
+        if (!r || (r.width === 0 && r.height === 0)) continue;
+        if (clientX >= r.left && clientX <= r.right) {
+          return i;
+        }
+        const dist = clientX < r.left ? r.left - clientX : clientX - r.right;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      } catch {
+        // Ignore invalid offset
+      }
+    }
+    return bestIdx;
+  }
+
+  _resolveTapTargetAtPoint(clientX, clientY) {
+    const hitEl = document.elementFromPoint(clientX, clientY);
+    if (!hitEl) return null;
+    if (hitEl.closest('button, a, input, select, textarea, .pdf-page-badge')) return null;
+
+    const pageWrapper = hitEl.closest('.pdf-page-wrapper');
+    if (!pageWrapper || !this.containerEl.contains(pageWrapper)) return null;
+
+    const layerEl =
+      hitEl.closest('.ocrTextOverlay') ||
+      hitEl.closest('.textLayer') ||
+      pageWrapper.querySelector('.ocrTextOverlay') ||
+      pageWrapper.querySelector('.textLayer');
+    if (!layerEl || !this.containerEl.contains(layerEl)) return null;
+
+    const isTextNodeNearPoint = (node) => {
+      if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+      if (getLayerContainer(node) !== layerEl) return false;
+      const r = node.parentElement?.getBoundingClientRect?.();
+      if (!r || (r.width === 0 && r.height === 0)) return false;
+      return clientX >= r.left - 6 && clientX <= r.right + 6 && clientY >= r.top - 7 && clientY <= r.bottom + 7;
+    };
 
     let textNode = null;
     let offset = 0;
 
-    if (document.caretPositionFromPoint) {
-      const pos = document.caretPositionFromPoint(clientX, clientY);
-      if (pos && pos.offsetNode && pos.offsetNode.nodeType === Node.TEXT_NODE) {
-        textNode = pos.offsetNode;
-        offset = pos.offset;
-      }
-    } else if (document.caretRangeFromPoint) {
-      const range = document.caretRangeFromPoint(clientX, clientY);
-      if (range && range.startContainer && range.startContainer.nodeType === Node.TEXT_NODE) {
-        textNode = range.startContainer;
-        offset = range.startOffset;
+    if (typeof document.caretPositionFromPoint === 'function') {
+      try {
+        const pos = document.caretPositionFromPoint(clientX, clientY);
+        if (pos && isTextNodeNearPoint(pos.offsetNode)) {
+          textNode = pos.offsetNode;
+          offset = pos.offset;
+        }
+      } catch {
+        // Fallback below
       }
     }
 
-    if (!textNode) {
-      const hitEl = document.elementFromPoint(clientX, clientY);
-      if (
-        hitEl &&
-        (hitEl.closest('.textLayer') || hitEl.closest('.ocrTextOverlay')) &&
-        hitEl.firstChild?.nodeType === Node.TEXT_NODE
-      ) {
-        textNode = hitEl.firstChild;
-        offset = Math.floor((textNode.textContent || '').length / 2);
+    if (!textNode && typeof document.caretRangeFromPoint === 'function') {
+      try {
+        const cr = document.caretRangeFromPoint(clientX, clientY);
+        if (cr && isTextNodeNearPoint(cr.startContainer)) {
+          textNode = cr.startContainer;
+          offset = cr.startOffset;
+        }
+      } catch {
+        // Fallback below
       }
     }
 
-    if (!textNode) return null;
+    if (textNode) {
+      const len = (textNode.nodeValue || '').length;
+      offset = Math.max(0, Math.min(offset, Math.max(0, len - 1)));
+      if (len > 1) {
+        try {
+          const check = document.createRange();
+          check.setStart(textNode, offset);
+          check.setEnd(textNode, Math.min(len, offset + 1));
+          const cr = check.getBoundingClientRect();
+          if (cr && cr.width > 0 && (clientX < cr.left - 6 || clientX > cr.right + 6)) {
+            offset = this._findBestCharOffsetInNode(textNode, clientX);
+          }
+        } catch {
+          // Keep caret offset
+        }
+      }
+      return { textNode, offset, layerEl };
+    }
+
+    // Geometric scan fallback when caretPositionFromPoint lands on an Element or snaps to a distant line
+    if (typeof document.createTreeWalker === 'function') {
+      let bestNode = null;
+      let bestScore = Infinity;
+      const walker = document.createTreeWalker(layerEl, NodeFilter.SHOW_TEXT, null);
+      let n;
+      while ((n = walker.nextNode())) {
+        if (!(n.nodeValue || '').trim()) continue;
+        if (getLayerContainer(n) !== layerEl) continue;
+        const r = n.parentElement?.getBoundingClientRect?.();
+        if (!r || (r.width === 0 && r.height === 0)) continue;
+        const dx = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
+        const dy = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
+        if (dx <= 6 && dy <= 7) {
+          const score = dy * 2 + dx;
+          if (score < bestScore) {
+            bestScore = score;
+            bestNode = n;
+          }
+        }
+      }
+      if (bestNode) {
+        return {
+          textNode: bestNode,
+          offset: this._findBestCharOffsetInNode(bestNode, clientX),
+          layerEl
+        };
+      }
+    }
+
+    return null;
+  }
+
+  extractWordAtTapPoint(clientX, clientY) {
+    if (!this.containerEl || typeof document === 'undefined') return null;
+
+    const resolved = this._resolveTapTargetAtPoint(clientX, clientY);
+    if (!resolved) return null;
+    const { textNode, offset, layerEl } = resolved;
     const parentEl = textNode.parentElement;
-    if (
-      !parentEl ||
-      (!parentEl.closest('.textLayer') && !parentEl.closest('.ocrTextOverlay')) ||
-      !this.containerEl.contains(parentEl)
-    ) {
-      return null;
-    }
+    if (!parentEl) return null;
 
     const str = textNode.textContent || '';
     const state = stateManager.getState();
@@ -425,9 +619,18 @@ export class SelectionManager {
         ? state.sourceLanguage
         : state.detectedDocLanguage?.perPage?.[state.currentPage]?.language || state.detectedDocLanguage?.language;
 
+    const isPointNearWordRect = (rect) => {
+      if (!rect || (rect.width === 0 && rect.height === 0)) return true;
+      return (
+        clientX >= rect.left - 6 &&
+        clientX <= rect.right + 6 &&
+        clientY >= rect.top - 7 &&
+        clientY <= rect.bottom + 7
+      );
+    };
+
     // Merge split kerning spans on the same visual line (e.g. <span>gr</span><span>abbed</span>)
-    const layerEl = parentEl.closest('.textLayer') || parentEl.closest('.ocrTextOverlay');
-    if (layerEl && layerEl.classList.contains('textLayer') && typeof document.createTreeWalker === 'function') {
+    if (layerEl && typeof document.createTreeWalker === 'function') {
       let hitRect = parentEl.getBoundingClientRect();
       try {
         const caretRange = document.createRange();
@@ -446,8 +649,8 @@ export class SelectionManager {
       while ((n = walker.nextNode())) {
         const val = n.nodeValue || '';
         if (!val) continue;
+        if (getLayerContainer(n) !== layerEl) continue;
         const p = n.parentElement;
-        if (p && (p.closest('.endOfContent') || p.closest('.pdf-page-badge'))) continue;
         const r = p?.getBoundingClientRect?.();
         if (!r || (r.width === 0 && r.height === 0)) continue;
         if (Math.abs(r.top - hitRect.top) <= lineTol) {
@@ -468,8 +671,10 @@ export class SelectionManager {
         for (const item of lineNodes) {
           if (mergedLine.length > 0 && prevRect) {
             const startsSpace = /^\s/.test(item.text);
+            const refH = Math.min(item.rect.height || 14, prevRect.height || 14) || 14;
+            const gapTol = Math.max(1.8, Math.min(6.5, refH * 0.16));
             const gap = isRtlLine ? prevRect.left - item.rect.right : item.rect.left - prevRect.right;
-            if (!prevEndsSpace && !startsSpace && gap > 2.2) {
+            if (!prevEndsSpace && !startsSpace && gap > gapTol) {
               mergedLine += ' ';
             }
           }
@@ -505,7 +710,8 @@ export class SelectionManager {
             }
           }
 
-          const contextSentence = this._findContextSentence(layerEl, word, 150);
+          if (!isPointNearWordRect(rect)) return null;
+          const contextSentence = this._findContextSentence(layerEl, word, 150, mergedLine);
           return { word, contextSentence, rect, range };
         }
       }
@@ -528,11 +734,14 @@ export class SelectionManager {
       // Fallback to parent rect
     }
 
-    const contextSentence = this._findContextSentence(layerEl, word, 150);
+    if (!isPointNearWordRect(rect)) return null;
+    const contextSentence = this._findContextSentence(layerEl, word, 150, str);
     return { word, contextSentence, rect, range };
   }
 
   clearHighlightOverlay() {
+    clearTimeout(this.selectionDebounceTimer);
+    this.hasActiveTapHighlight = false;
     this.lastSignature = '';
     if (!this.containerEl) return;
     const layers = this.containerEl.querySelectorAll('.bp-selection-layer');
@@ -541,8 +750,17 @@ export class SelectionManager {
     });
   }
 
-  renderHighlightOverlay(selection) {
+  renderHighlightOverlay(selection, { preserveTapFlag = false } = {}) {
     if (!this.containerEl) return { valid: false, text: '', rectsByPage: new Map(), anchorRect: null };
+    if (!preserveTapFlag) {
+      if ((!selection || selection.isCollapsed) && this.hasActiveTapHighlight) {
+        return { valid: false, text: '', rectsByPage: new Map(), anchorRect: null };
+      }
+      if (selection && !selection.isCollapsed) {
+        this.hasActiveTapHighlight = false;
+      }
+    }
+
     const info = inspectSelectionRange(selection, this.containerEl);
 
     const existingLayers = this.containerEl.querySelectorAll('.bp-selection-layer');
@@ -583,8 +801,9 @@ export class SelectionManager {
     return info;
   }
 
-  renderHighlightForRange(range) {
+  renderHighlightForRange(range, { isTap = true } = {}) {
     if (!range || range.collapsed) return null;
+    clearTimeout(this.selectionDebounceTimer);
     const pseudoSel = {
       isCollapsed: false,
       rangeCount: 1,
@@ -593,7 +812,9 @@ export class SelectionManager {
       focusNode: range.endContainer,
       toString: () => range.toString()
     };
-    return this.renderHighlightOverlay(pseudoSel);
+    const info = this.renderHighlightOverlay(pseudoSel, { preserveTapFlag: isTap });
+    this.hasActiveTapHighlight = Boolean(isTap && info?.rectsByPage?.size > 0);
+    return info;
   }
 
   handleSelection(fromSelectionChange = false) {
@@ -605,6 +826,9 @@ export class SelectionManager {
 
     this.selectionDebounceTimer = setTimeout(() => {
       const selection = typeof window !== 'undefined' ? window.getSelection() : null;
+      if ((!selection || selection.isCollapsed) && this.hasActiveTapHighlight) {
+        return;
+      }
       const info = this.renderHighlightOverlay(selection);
       if (!info.valid || !info.text) {
         eventBus.emit('selection:cleared');
@@ -618,7 +842,7 @@ export class SelectionManager {
       }
 
       const now = Date.now();
-      const sig = `${info.text}|${Math.round(rect.left)}|${Math.round(rect.top)}`;
+      const sig = this._makeSignature(info.text, rect);
       if (sig === this.lastSignature && now - this.lastTimestamp < 650) {
         return;
       }

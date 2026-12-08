@@ -37,17 +37,21 @@ export function hashString(input) {
 export function normalizeWordToken(text) {
   return String(text || '')
     .trim()
+    .replace(/[\u2018\u2019\u02BC\u2032]/g, "'")
+    .replace(/[\u2010\u2011]/g, '-')
     .replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, '');
 }
 
 export function isSingleWordSelection(text) {
-  const cleaned = String(text || '').trim();
-  if (!cleaned || /\s/.test(cleaned)) return false;
-  // Matches a single word token in any Unicode script (excluding CJK multi-char phrases > 4 chars)
+  const rawTrimmed = String(text || '').trim();
+  const cleaned = normalizeWordToken(rawTrimmed);
+  if (!cleaned || !rawTrimmed || /\s/.test(rawTrimmed)) return false;
+  if (/--|\u2013|\u2014/.test(rawTrimmed)) return false;
+  // Matches a single word token in any Unicode script (excluding CJK multi-char phrases > 3 chars)
   if (/[\u4E00-\u9FFF\u3040-\u30FF]/.test(cleaned)) {
     return cleaned.length <= 3;
   }
-  return /^[\p{L}\p{M}'-]+$/u.test(cleaned);
+  return /^[\p{L}\p{M}]+(?:['-][\p{L}\p{M}]+)*$/u.test(cleaned);
 }
 
 export function safeStorageGet(key) {

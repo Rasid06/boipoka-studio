@@ -18,6 +18,9 @@ export class ReaderUI {
     this.onHideTooltip = onHideTooltip;
     this.pinchState = { active: false, startDist: 0, startScale: 1, currentRatio: 1, rafId: null };
     this.tapGesture = { startX: 0, startY: 0, startTime: 0, moved: false, multiTouch: false };
+    this.mouseTapState = { startX: 0, startY: 0, startTime: 0, active: false };
+    this.lastTouchEndTs = 0;
+    this.pendingMouseClickTimer = null;
     this.scrollFpsMonitor = { active: false, rafId: null, stopTimer: null, lastTs: 0, frames: 0, startTs: 0 };
     this.lastViewportWidth = window.innerWidth;
     this.lastContainerWidth = 0;
@@ -193,8 +196,11 @@ export class ReaderUI {
     this.els.tapWordModeBtn?.addEventListener('click', () => {
       const state = stateManager.getState();
       state.tapWordMode = !state.tapWordMode;
+      if (!state.tapWordMode && selectionManager.hasActiveTapHighlight) {
+        selectionManager.clearHighlightOverlay();
+      }
       this.applyTapWordModeUI();
-      eventBus.emit('toast', state.tapWordMode ? 'Tap Word ON — tap any word to translate' : 'Tap Word OFF');
+      eventBus.emit('toast', state.tapWordMode ? 'Tap Word ON — tap or click any word to translate' : 'Tap Word OFF');
     });
 
     this.els.subOcrPageBtn?.addEventListener('click', () => {
@@ -310,6 +316,7 @@ export class ReaderUI {
     this.els.readerViewport?.addEventListener(
       'touchend',
       (e) => {
+        this.lastTouchEndTs = Date.now();
         const state = stateManager.getState();
         if (this.pinchState.active && e.touches.length < 2) {
           const finalScale = Math.max(0.35, Math.min(3.0, this.pinchState.startScale * this.pinchState.currentRatio));
@@ -326,18 +333,21 @@ export class ReaderUI {
           return;
         }
         const duration = Date.now() - this.tapGesture.startTime;
-        if (state.tapWordMode && !this.tapGesture.moved && !this.tapGesture.multiTouch && duration < 360) {
+        if (!this.tapGesture.moved && !this.tapGesture.multiTouch && duration < 400) {
           const t = e.changedTouches?.[0];
           if (t) {
-            const hit = selectionManager.extractWordAtTapPoint(t.clientX, t.clientY);
-            if (hit) {
-              if (hit.range) selectionManager.renderHighlightForRange(hit.range);
-              this._showTapRipple(t.clientX, t.clientY);
-              translationManager.lookup(hit.word, { contextSentence: hit.contextSentence, rect: hit.rect });
-            } else {
-              selectionManager.clearHighlightOverlay();
-              this.onHideTooltip?.();
+            if (state.tapWordMode) {
+              const hit = selectionManager.extractWordAtTapPoint(t.clientX, t.clientY);
+              if (hit) {
+                if (hit.range) selectionManager.renderHighlightForRange(hit.range, { isTap: true });
+                selectionManager.recordTapLookup(hit.word, hit.rect);
+                this._showTapRipple(t.clientX, t.clientY);
+                translationManager.lookup(hit.word, { contextSentence: hit.contextSentence, rect: hit.rect });
+                return;
+              }
             }
+            selectionManager.clearHighlightOverlay();
+            this.onHideTooltip?.();
           }
         }
       },
@@ -366,8 +376,21 @@ export class ReaderUI {
     window.addEventListener('pointercancel', clearSelectingLayer);
     window.addEventListener('blur', clearSelectingLayer);
 
-    // Selection Listeners (mouseup, split-span dblclick expansion & mobile selectionchange)
+    // Selection Listeners (mousedown/mouseup 1-click Tap word support, split-span dblclick expansion & selectionchange)
+    this.els.readerViewport?.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || Date.now() - this.lastTouchEndTs < 500) {
+        this.mouseTapState.active = false;
+        return;
+      }
+      this.mouseTapState = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startTime: Date.now(),
+        active: true
+      };
+    });
     this.els.readerViewport?.addEventListener('dblclick', (e) => {
+      clearTimeout(this.pendingMouseClickTimer);
       if (!stateManager.getState().pdfDoc) return;
       const target = e.target;
       if (!target?.closest?.('.textLayer') && !target?.closest?.('.ocrTextOverlay')) return;
@@ -384,9 +407,50 @@ export class ReaderUI {
       }
       selectionManager.handleSelection(false);
     });
-    this.els.readerViewport?.addEventListener('mouseup', () => {
-      selectionManager.renderHighlightOverlay(window.getSelection());
-      selectionManager.handleSelection(false);
+    this.els.readerViewport?.addEventListener('mouseup', (e) => {
+      if (Date.now() - this.lastTouchEndTs < 500) return;
+      const state = stateManager.getState();
+      if (!state.pdfDoc) return;
+
+      const wasTapCandidate =
+        this.mouseTapState.active &&
+        e.button === 0 &&
+        e.detail === 1 &&
+        !e.shiftKey &&
+        Date.now() - this.mouseTapState.startTime < 450 &&
+        Math.hypot(e.clientX - this.mouseTapState.startX, e.clientY - this.mouseTapState.startY) <= 5;
+      this.mouseTapState.active = false;
+
+      if (!wasTapCandidate) {
+        clearTimeout(this.pendingMouseClickTimer);
+        selectionManager.renderHighlightOverlay(window.getSelection());
+        selectionManager.handleSelection(false);
+        return;
+      }
+
+      const clickX = e.clientX;
+      const clickY = e.clientY;
+      clearTimeout(this.pendingMouseClickTimer);
+      this.pendingMouseClickTimer = setTimeout(() => {
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed) {
+          selectionManager.renderHighlightOverlay(sel);
+          selectionManager.handleSelection(false);
+          return;
+        }
+        if (stateManager.getState().tapWordMode) {
+          const hit = selectionManager.extractWordAtTapPoint(clickX, clickY);
+          if (hit) {
+            if (hit.range) selectionManager.renderHighlightForRange(hit.range, { isTap: true });
+            selectionManager.recordTapLookup(hit.word, hit.rect);
+            this._showTapRipple(clickX, clickY);
+            translationManager.lookup(hit.word, { contextSentence: hit.contextSentence, rect: hit.rect });
+            return;
+          }
+        }
+        selectionManager.clearHighlightOverlay();
+        selectionManager.handleSelection(false);
+      }, 0);
     });
     this.els.readerViewport?.addEventListener('copy', (e) => {
       const sel = window.getSelection();
@@ -523,6 +587,7 @@ export class ReaderUI {
     eventBus.on('selection:cleared', () => {
       this.hideMobilePill();
       selectionManager.clearHighlightOverlay();
+      this.onHideTooltip?.({ emitCleared: false });
     });
     eventBus.on('ocr:status', ({ visible, paused }) => {
       this.applyOcrButtonActiveState(Boolean(visible && !paused));
