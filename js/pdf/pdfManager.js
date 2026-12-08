@@ -21,6 +21,8 @@ import { perfMonitor } from '../utils/performance.js';
 import { pageManager } from './pageManager.js';
 import { pdfRenderer } from './pdfRenderer.js';
 import { textExtractor } from './textExtractor.js';
+import { MAX_CACHED_BOOK_BINARY_BYTES, bookStore } from '../library/bookStore.js';
+import { readingStats } from '../library/readingStats.js';
 
 const PDF_MAGIC_BYTES = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 
@@ -379,6 +381,7 @@ export class PdfManager {
       const bytes = validatePdfBuffer(arrayBuffer, { maxBytes });
       const byteLength = bytes.byteLength;
       const contentHash = await computePdfSha256(bytes);
+      const binarySnapshot = byteLength <= MAX_CACHED_BOOK_BINARY_BYTES ? bytes.slice() : null;
 
       audioPlayer.stop();
       ocrManager.cancel(true);
@@ -452,14 +455,24 @@ export class PdfManager {
       state.highlights = highlights;
       state.notes = notes;
 
+      const prevMeta = (await database.getPdfMetadata(state.documentId)) || {};
       await database.savePdfMetadata(state.documentId, {
+        ...prevMeta,
         documentId: state.documentId,
         hashType: 'sha256',
+        format: 'PDF',
         fileName: state.pdfName,
         totalPages: state.totalPages,
         byteLength,
+        isSample: state.pdfName === 'BoiPoka_Literary_Sample_Book.pdf',
         lastOpenedAt: Date.now()
       });
+      if (binarySnapshot) {
+        bookStore.saveBookBinary(state.documentId, binarySnapshot, { fileName: state.pdfName, format: 'PDF' }).catch(() => {});
+      }
+      bookStore.hydrate().catch(() => {});
+      readingStats.startReadingSession(state.documentId);
+      readingStats.recordPageVisit(state.documentId, state.currentPage, state.totalPages);
 
       eventBus.emit('pdf:loaded', {
         fileName: state.pdfName,

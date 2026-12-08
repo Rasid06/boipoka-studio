@@ -1,0 +1,18 @@
+{
+  "name": "BoiPoka Studio v13 — Smart Multilingual PDF & EPUB Reader",
+  "short_name": "BoiPoka v13",
+  "version": "13.0.0",
+  "description": "Multilingual PDF & EPUB Reader with Book-Grade AI Bangla Translation, Streaming Audiobook, OCR & SM-2 Flashcards.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0F14",
+  "theme_color": "#0B0F14",
+  "icons": [
+    {
+      "src": "/assets/icons/boipoka-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

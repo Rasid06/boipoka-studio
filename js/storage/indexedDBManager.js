@@ -3,11 +3,13 @@
  */
 
 export const IDB_NAME = 'boipoka_studio_v8';
-export const IDB_VERSION = 2;
+export const IDB_VERSION = 3;
 
 export const IDB_STORES = {
   PDF_METADATA: 'pdfMetadata',
+  BOOK_BINARIES: 'bookBinaries',
   READING_PROGRESS: 'readingProgress',
+  READING_STATS: 'readingStats',
   TRANSLATION_CACHE: 'translationCache',
   OCR_RESULTS: 'ocrResults',
   PAGE_AI_RESULTS: 'pageAiResults',

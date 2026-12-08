@@ -11,6 +11,8 @@ import { stateManager } from './core/stateManager.js';
 import { ocrManager } from './ocr/ocrManager.js';
 import { initPdfWorker } from './pdf/pdfManager.js';
 import { pdfRenderer } from './pdf/pdfRenderer.js';
+import { bookStore } from './library/bookStore.js';
+import { readingStats } from './library/readingStats.js';
 import { database } from './storage/database.js';
 import { migrationManager } from './storage/migrationManager.js';
 import { applyPreferencesToState, settingsManager } from './storage/settingsManager.js';
@@ -66,6 +68,7 @@ async function hydrateAsyncData() {
       }
     }
     appUI.renderFlashcards();
+    await Promise.all([bookStore.hydrate(), readingStats.hydrate()]);
 
     if (
       migrationStatus?.status === 'completed' &&

@@ -5,6 +5,8 @@
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
 import { database } from '../storage/database.js';
+import { bookStore } from '../library/bookStore.js';
+import { readingStats } from '../library/readingStats.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
 import { pdfRenderer } from './pdfRenderer.js';
 import { textExtractor } from './textExtractor.js';
@@ -39,6 +41,8 @@ class PageManager {
     state.currentPage = pageNum;
     if (state.documentId) {
       database.saveReadingProgress(state.documentId, pageNum, state.pdfName, state.scale).catch(() => {});
+      readingStats.recordPageVisit(state.documentId, pageNum, state.totalPages);
+      bookStore.hydrate().catch(() => {});
     }
     pdfRenderer.evictDistantCanvases(pageNum);
     pdfRenderer.ensureVisiblePagesRendered(pageNum);

@@ -8,6 +8,7 @@ import { getTextDirection } from '../config/languageRegistry.js';
 import { detectTextLanguage } from '../language/languageDetector.js';
 import { ocrCache } from '../ocr/ocrCache.js';
 import { resolveOcrModel } from '../ocr/ocrCapabilityMatrix.js';
+import { bookStore } from '../library/bookStore.js';
 import { perfMonitor } from '../utils/performance.js';
 import { reconstructTextOrder, evaluateTextUsability, normalizeTextContentForSelection } from './textExtractor.js';
 
@@ -560,6 +561,9 @@ export class PdfRenderer {
       }
 
       this.renderedPages.add(pageNum);
+      if (pageNum === 1 && canvas && state.documentId) {
+        bookStore.captureCoverFromCanvas(state.documentId, canvas).catch(() => {});
+      }
       this.evictDistantCanvases(stateManager.getState().currentPage || pageNum);
       perfMonitor.recordPageRender(pageNum, performance.now() - renderStart, pageNum === state.currentPage);
     } catch (err) {

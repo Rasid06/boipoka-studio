@@ -98,10 +98,12 @@ import { audioPlayer } from '../utils/audioPlayer.js';
 import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
 import { languageUI } from './languageUI.js';
+import { libraryUI } from './libraryUI.js';
 import { qualityUI } from './qualityUI.js';
 import { readerUI } from './readerUI.js';
 import { settingsUI } from './settingsUI.js';
 import { translationUI } from './translationUI.js';
+import { pdfManager } from '../pdf/pdfManager.js';
 
 export class AppUI {
   init() {
@@ -204,6 +206,23 @@ export class AppUI {
     languageUI.init();
     qualityUI.init();
     settingsUI.init();
+    libraryUI.init({
+      onSaveWord: (entry) => this.saveWordToWordbook(entry),
+      onOpenVoiceStudio: () => {
+        settingsUI.open();
+        setTimeout(() => document.getElementById('bnVoiceSelect')?.focus(), 80);
+      },
+      onOpenSidebarTab: (tab) => {
+        this.els.vocabSidebar?.classList.remove('hidden');
+        this.els.vocabSidebar?.classList.add('flex');
+        stateManager.getState().ui.sidebarOpen = true;
+        this.switchSidebarTab(tab);
+      },
+      onOpenFile: (file) => pdfManager.loadFromFile(file)
+    });
+    document.getElementById('menuBackToLibraryBtn')?.addEventListener('click', () => {
+      libraryUI.showLibraryView();
+    });
 
     this._bindEvents();
     this._bindSystemThemeMedia();
@@ -634,6 +653,7 @@ export class AppUI {
         closeHeaderMenus();
         this.els.aboutModal?.classList.add('hidden');
         this.els.perfModal?.classList.add('hidden');
+        document.getElementById('shelfAssignModal')?.classList.add('hidden');
       } else if (state.pdfDoc && e.key === 'ArrowRight') {
         pageManager.scrollToPage(state.currentPage + 1);
       } else if (state.pdfDoc && e.key === 'ArrowLeft') {
