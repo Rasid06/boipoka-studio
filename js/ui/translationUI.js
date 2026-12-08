@@ -164,6 +164,18 @@ export class TranslationUI {
     });
 
     // Mini Selection Bar actions (desktop split-view)
+    document.getElementById('readerViewport')?.addEventListener(
+      'scroll',
+      () => {
+        if (this.els.selectionMiniBar && !this.els.selectionMiniBar.classList.contains('hidden')) {
+          const cur = document.getElementById('readerViewport')?.scrollTop || 0;
+          if (Math.abs(cur - (this._miniBarAnchorScrollTop || 0)) > 48) {
+            this.hideMiniBar();
+          }
+        }
+      },
+      { passive: true }
+    );
     this.els.miniTranslateBtn?.addEventListener('click', () => {
       const last = stateManager.getState().lastLookupRequest;
       this.callbacks.onSwitchTab?.('lookup');
@@ -746,6 +758,7 @@ export class TranslationUI {
   showMiniBar(rect) {
     const bar = this.els.selectionMiniBar;
     if (!bar || !rect || typeof window === 'undefined') return;
+    this._miniBarAnchorScrollTop = document.getElementById('readerViewport')?.scrollTop || 0;
     bar.classList.remove('hidden');
     bar.classList.add('flex');
     const barWidth = Math.min(250, bar.offsetWidth || 215);

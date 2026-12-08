@@ -512,9 +512,11 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
 
       // E. Scanned (image-only) PDF upload -> triggers OCR strip cleanly & loads same-origin tesseract worker
       const tesseractAssetRequests = [];
-      page.on('request', (req) => {
+      const recordTesseractReq = (req) => {
         if (req.url().includes('/vendor/tesseract/')) tesseractAssetRequests.push(req.url());
-      });
+      };
+      context.on('request', recordTesseractReq);
+      page.on('request', recordTesseractReq);
       const scannedPdf = buildMinimalPdf({ imageOnly: true });
       await page.locator('#pdfFileInput').setInputFiles({
         name: 'scanned-page.pdf',
@@ -1453,6 +1455,122 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
 
       assert.deepEqual(mErrors, [], `Unexpected mobile word-selection page errors: ${mErrors.join('; ')}`);
       await mobileCtx.close();
+    });
+
+    await t.test('8. Right-side PDF selection calibration: neutralizes 1.28x Brave/canvas measureText drift across full-width & multi-span lines', async () => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 860 }, deviceScaleFactor: 1.25 });
+      // Simulate Brave Shields / font-substitution canvas.measureText() returning 1.28x wider metrics (~78% span cutoff without calibration)
+      await context.addInitScript(() => {
+        const origMeasure = CanvasRenderingContext2D.prototype.measureText;
+        CanvasRenderingContext2D.prototype.measureText = function patchedMeasureText(str) {
+          const m = origMeasure.call(this, str);
+          if (!str || str.length === 0) return m;
+          return new Proxy(m, {
+            get(target, prop) {
+              if (prop === 'width') return target.width * 1.28;
+              const val = target[prop];
+              return typeof val === 'function' ? val.bind(target) : val;
+            }
+          });
+        };
+      });
+
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
+      await page.click('#loadSampleBtn');
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 15000
+      });
+      // Zoom in to ~155-170% like the user's 168% video recording
+      await page.click('#zoomInBtn');
+      await page.click('#zoomInBtn');
+      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
+        state: 'attached',
+        timeout: 12000
+      });
+      await page.waitForTimeout(220);
+
+      const widthAudit = await page.evaluate(async () => {
+        const pdfDoc = window.pdfjsLib ? null : null;
+        const wrapper = document.querySelector('.pdf-page-wrapper[data-page-number="1"]');
+        const tl = wrapper.querySelector('.textLayer');
+        const spans = Array.from(tl.querySelectorAll('span:not(.markedContent)'));
+        const line1 = spans.find((s) => (s.textContent || '').includes('This book is dedicated to Haris'));
+        const line2 = spans.find((s) => (s.textContent || '').includes('women of Afghanistan'));
+        if (!line1 || !line2) return null;
+        line1.scrollIntoView({ behavior: 'instant', block: 'center' });
+        const r1 = line1.getBoundingClientRect();
+        const r2 = line2.getBoundingClientRect();
+        return {
+          scaleX1: parseFloat(line1.style.getPropertyValue('--scale-x') || '1'),
+          scaleX2: parseFloat(line2.style.getPropertyValue('--scale-x') || '1'),
+          r1: { left: r1.left, right: r1.right, top: r1.top, height: r1.height, width: r1.width },
+          r2: { left: r2.left, right: r2.right, top: r2.top, height: r2.height, width: r2.width }
+        };
+      });
+      assert.ok(widthAudit, 'Dedication spans must exist on Page 1');
+      // Without DOM calibration, 1.28x measureText forces scaleX down to ~0.78; calibrated scaleX must stay ~1.0
+      assert.ok(
+        widthAudit.scaleX1 > 0.94 && widthAudit.scaleX2 > 0.94,
+        `DOM calibration must restore --scale-x near 1.0 despite 1.28x measureText drift (got ${widthAudit.scaleX1}, ${widthAudit.scaleX2})`
+      );
+
+      // Drag from start of Line 1 all the way to the rightmost edge ("Afghanistan.") of Line 2
+      await page.mouse.move(widthAudit.r1.left + 3, widthAudit.r1.top + widthAudit.r1.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(widthAudit.r2.right - 2, widthAudit.r2.top + widthAudit.r2.height / 2, { steps: 10 });
+      await page.mouse.up();
+
+      await page.waitForFunction(
+        () => document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .bp-selection-rect').length >= 2,
+        null,
+        { timeout: 6000 }
+      );
+
+      const rightCoverage = await page.evaluate(() => {
+        const wrapper = document.querySelector('.pdf-page-wrapper[data-page-number="1"]');
+        const spans = Array.from(wrapper.querySelectorAll('.textLayer span:not(.markedContent)'));
+        const line1 = spans.find((s) => (s.textContent || '').includes('This book is dedicated to Haris'));
+        const line2 = spans.find((s) => (s.textContent || '').includes('women of Afghanistan'));
+        const r1 = line1.getBoundingClientRect();
+        const r2 = line2.getBoundingClientRect();
+        const hRects = Array.from(wrapper.querySelectorAll('.bp-selection-rect')).map((el) => el.getBoundingClientRect());
+        const coversLine1Right = hRects.some(
+          (hr) => Math.abs(hr.top - r1.top) < 10 && hr.right >= r1.right - 3 && hr.left <= r1.left + 3
+        );
+        const coversLine2Right = hRects.some(
+          (hr) => Math.abs(hr.top - r2.top) < 10 && hr.right >= r2.right - 3 && hr.left <= r2.left + 3
+        );
+        return {
+          coversLine1Right,
+          coversLine2Right,
+          selText: window.getSelection()?.toString() || ''
+        };
+      });
+      assert.equal(rightCoverage.coversLine1Right, true, 'Highlight on Line 1 must extend all the way to its right edge');
+      assert.equal(rightCoverage.coversLine2Right, true, 'Highlight on Line 2 must extend all the way to "Afghanistan." on the right edge');
+      assert.ok(rightCoverage.selText.includes('Afghanistan'), `Selection must include rightmost word "Afghanistan" (got ${JSON.stringify(rightCoverage.selText)})`);
+
+      // Enable Tap mode and single-click the far-right word ("Afghanistan.") at 92% of Line 2's width
+      if ((await page.getAttribute('#tapWordModeBtn', 'aria-pressed')) !== 'true') {
+        await page.click('#tapWordModeBtn');
+      }
+      const rightEdgeX = widthAudit.r2.left + widthAudit.r2.width * 0.92;
+      const rightEdgeY = widthAudit.r2.top + widthAudit.r2.height / 2;
+      await page.mouse.click(rightEdgeX, rightEdgeY);
+      await page.waitForFunction(
+        () => (document.getElementById('sbWordTitle')?.textContent || '').trim() === 'Afghanistan',
+        null,
+        { timeout: 6000 }
+      );
+
+      assert.deepEqual(pageErrors, [], `Unexpected page errors in right-side calibration test: ${pageErrors.join('; ')}`);
+      await context.close();
     });
   } finally {
     await browser.close();

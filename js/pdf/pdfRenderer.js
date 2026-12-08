@@ -495,6 +495,7 @@ export class PdfRenderer {
       if (badge) wrapper.appendChild(badge);
 
       const pdfjs = typeof globalThis !== 'undefined' ? globalThis.pdfjsLib : null;
+      let renderedTextDivs = null;
       if (orderedText.length > 0 && pdfjs?.TextLayer) {
         const textLayer = new pdfjs.TextLayer({
           textContentSource: normalizedTextContent,
@@ -502,18 +503,32 @@ export class PdfRenderer {
           viewport
         });
         await textLayer.render();
+        renderedTextDivs = textLayer.textDivs;
       } else if (orderedText.length > 0 && pdfjs?.renderTextLayer) {
+        const textDivs = [];
         await pdfjs.renderTextLayer({
           textContentSource: normalizedTextContent,
           container: textLayerDiv,
           viewport,
-          textDivs: []
+          textDivs
         }).promise;
+        renderedTextDivs = textDivs;
       }
 
       // Lock .textLayer dimensions 1:1 with rendered canvas/wrapper CSS pixels to prevent scale drift
       textLayerDiv.style.width = `${cssWidth}px`;
       textLayerDiv.style.height = `${cssHeight}px`;
+
+      if (orderedText.length > 0) {
+        this.calibrateTextLayerGeometry(
+          wrapper,
+          textLayerDiv,
+          normalizedTextContent,
+          viewport,
+          renderedTextDivs,
+          cssWidth
+        );
+      }
 
       if (orderedText.length > 0 && !textLayerDiv.querySelector('.endOfContent')) {
         const endOfContent = document.createElement('div');
@@ -575,6 +590,87 @@ export class PdfRenderer {
       }
       this.activeRenderTasks.delete(pageNum);
       this.renderingPages.delete(pageNum);
+    }
+  }
+
+  /**
+   * Calibrate rendered .textLayer <span> widths directly against true PDF item geometry
+   * in a single batched DOM read + single batched DOM write (zero layout thrashing).
+   * Eliminates right-side selection cutoffs and mid-line highlight gaps when offscreen
+   * canvas.measureText() drifts from live DOM font metrics (e.g. Brave Shields canvas/font
+   * fingerprinting protection, custom browser fonts, or system font substitution).
+   */
+  calibrateTextLayerGeometry(wrapper, textLayerDiv, textContent, viewport, textDivs, cssWidth) {
+    if (!wrapper || !textLayerDiv || !textContent || !Array.isArray(textContent.items) || !viewport) return;
+    if ((viewport.rotation || 0) % 180 !== 0) return;
+
+    const rawPageWidth =
+      Number(viewport?.rawDims?.pageWidth) ||
+      Number(viewport.width) / Math.max(0.01, Number(viewport.scale) || 1);
+    if (!rawPageWidth || rawPageWidth <= 0) return;
+
+    const targetLayerW = Number(cssWidth) || Math.round(viewport.width) || rawPageWidth;
+    const unitToCssX = targetLayerW / rawPageWidth;
+
+    const strItems = textContent.items.filter((it) => it && it.str !== undefined);
+    let candidateSpans = null;
+    let candidateItems = null;
+
+    if (Array.isArray(textDivs) && textDivs.length === strItems.length) {
+      candidateSpans = textDivs;
+      candidateItems = strItems;
+    } else {
+      const nonEmptyItems = strItems.filter((it) => it.str !== '');
+      const domSpans = Array.from(textLayerDiv.querySelectorAll('span:not(.markedContent)'));
+      if (domSpans.length === nonEmptyItems.length) {
+        candidateSpans = domSpans;
+        candidateItems = nonEmptyItems;
+      }
+    }
+    if (!candidateSpans || !candidateItems || candidateSpans.length === 0) return;
+
+    const tlRect = textLayerDiv.getBoundingClientRect();
+    if (!tlRect || tlRect.width <= 0) return;
+    const layerScaleX = tlRect.width / targetLayerW;
+    if (!Number.isFinite(layerScaleX) || layerScaleX <= 0) return;
+
+    const updates = [];
+    const stylesMap = textContent.styles || {};
+    const count = candidateSpans.length;
+
+    // Pass 1: Single batched DOM read
+    for (let i = 0; i < count; i++) {
+      const span = candidateSpans[i];
+      const item = candidateItems[i];
+      if (!span || !item || !span.isConnected) continue;
+      const text = item.str || '';
+      if (!text.trim() || span.textContent !== text) continue;
+
+      const itemStyle = item.fontName ? stylesMap[item.fontName] : null;
+      if (itemStyle?.vertical) continue;
+
+      const inlineRotate = span.style.getPropertyValue('--rotate');
+      if (inlineRotate && parseFloat(inlineRotate) !== 0) continue;
+
+      const expectedWidth = Math.abs(Number(item.width) || 0) * unitToCssX;
+      if (expectedWidth <= 1.5) continue;
+
+      const rect = span.getBoundingClientRect();
+      const actualWidth = rect.width / layerScaleX;
+      if (!Number.isFinite(actualWidth) || actualWidth <= 0.4) continue;
+
+      if (Math.abs(actualWidth - expectedWidth) > 0.5) {
+        const curScaleX = parseFloat(span.style.getPropertyValue('--scale-x')) || 1;
+        const nextScaleX = curScaleX * (expectedWidth / actualWidth);
+        if (Number.isFinite(nextScaleX) && nextScaleX >= 0.25 && nextScaleX <= 6.0) {
+          updates.push({ span, nextScaleX });
+        }
+      }
+    }
+
+    // Pass 2: Single batched DOM write
+    for (let i = 0; i < updates.length; i++) {
+      updates[i].span.style.setProperty('--scale-x', updates[i].nextScaleX.toFixed(6));
     }
   }
 
