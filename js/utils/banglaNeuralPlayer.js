@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v10 — Gapless Bangladeshi Bengali Neural TTS Player
+ * BoiPoka Studio v13 — Gapless Bangladeshi Bengali Neural TTS Player
  * Fetches MP3 chunks from POST /api/tts with 1-chunk look-ahead pre-fetching,
  * AbortController cancellation, URL.revokeObjectURL cleanup, pause/resume/skip,
  * and automatic SpeechSynthesis fallback when offline.

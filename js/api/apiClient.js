@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Secure Backend Proxy API Client
+ * BoiPoka Studio v13 — Secure Backend Proxy API Client
  *
  * Security Principle:
  * Secret API keys NEVER live in frontend JS or localStorage.

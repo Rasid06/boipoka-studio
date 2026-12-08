@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Application Lifecycle & Cleanup Manager
+ * BoiPoka Studio v13 — Application Lifecycle & Cleanup Manager
  */
 
 export class LifecycleManager {

@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Lazy Reusable Tesseract.js v5 Worker Wrapper
+ * BoiPoka Studio v13 — Lazy Reusable Tesseract.js v5 Worker Wrapper
  * Uses bundled tesseract.js ESM + same-origin worker/WASM core assets (/vendor/tesseract/*),
  * while keeping .traineddata.gz language packs on-demand lazy-fetched & cached by Tesseract.
  */

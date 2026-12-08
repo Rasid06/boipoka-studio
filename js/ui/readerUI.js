@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — PDF Reader Viewport, Navigation, Pinch-Zoom & Selection UI
+ * BoiPoka Studio v13 — PDF Reader Viewport, Navigation, Pinch-Zoom & Selection UI
  */
 
 import { eventBus } from '../core/eventBus.js';

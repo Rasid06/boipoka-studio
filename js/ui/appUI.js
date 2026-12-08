@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Master UI Shell Coordinator
+ * BoiPoka Studio v13 — Master UI Shell Coordinator
  * Manages Tabs, Themes, Wordbook, 3D Flashcards, Performance Monitor, About Modal & Shortcuts.
  */
 
@@ -41,7 +41,8 @@ import {
   ZoomOut,
   createIcons
 } from 'lucide';
-import { LANGUAGE_REGISTRY_VERSION, STARTER_FLASHCARDS } from '../config/constants.js';
+import { ACCENT_PRESETS, VALID_THEMES } from '../config/appConfig.js';
+import { APP_VERSION, LANGUAGE_REGISTRY_VERSION, STARTER_FLASHCARDS } from '../config/constants.js';
 
 const BUNDLED_LUCIDE_ICONS = {
   Activity,
@@ -114,7 +115,9 @@ export class AppUI {
       workspaceMenuBtn: document.getElementById('workspaceMenuBtn'),
       desktopWorkspaceMenuBtn: document.getElementById('desktopWorkspaceMenuBtn'),
       headerBookmarksBtn: document.getElementById('headerBookmarksBtn'),
+      mobileQuickThemeBtn: document.getElementById('mobileQuickThemeBtn'),
       mobileStudioBtn: document.getElementById('mobileStudioBtn'),
+      syncStatusText: document.getElementById('syncStatusText'),
       workspaceMenuPopover: document.getElementById('workspaceMenuPopover'),
       bottomOverflowBtn: document.getElementById('bottomOverflowBtn'),
       bottomOverflowMenu: document.getElementById('bottomOverflowMenu'),
@@ -203,7 +206,9 @@ export class AppUI {
     settingsUI.init();
 
     this._bindEvents();
+    this._bindSystemThemeMedia();
     this.applyTheme(stateManager.getState().theme);
+    this.applyAccentColor(stateManager.getState().accentColor);
     this.applyTranslationMode(stateManager.getState().translationMode);
     this.resetFlashcardOrder(false);
     this.renderSavedWords();
@@ -329,6 +334,18 @@ export class AppUI {
     });
     document.querySelectorAll('.theme-btn').forEach((btn) => {
       btn.addEventListener('click', () => this.applyTheme(btn.dataset.theme));
+    });
+    document.querySelectorAll('[data-accent-btn]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.applyAccentColor(btn.dataset.accentBtn);
+      });
+    });
+    this.els.mobileQuickThemeBtn?.addEventListener('click', () => {
+      const cur = stateManager.getState().theme;
+      const next = cur === 'dark' ? 'amoled' : cur === 'amoled' ? 'light' : 'dark';
+      this.applyTheme(next);
+      this.showToast(`Theme: ${next.toUpperCase()}`);
     });
 
     const togglePortalMenu = (btn, menu, otherMenus = []) => {
@@ -646,18 +663,75 @@ export class AppUI {
     if (tabName === 'flashcards') this.renderFlashcards();
   }
 
-  applyTheme(theme) {
+  _bindSystemThemeMedia() {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    this._sysThemeMql = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSysChange = () => {
+      if (stateManager.getState().theme === 'system') {
+        this.applyTheme('system', { skipSave: true });
+      }
+    };
+    if (typeof this._sysThemeMql.addEventListener === 'function') {
+      this._sysThemeMql.addEventListener('change', onSysChange);
+    }
+  }
+
+  resolveEffectiveTheme(theme) {
+    const mode = VALID_THEMES.includes(theme) ? theme : 'dark';
+    if (mode === 'system') {
+      const prefersDark =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      return prefersDark ? 'dark' : 'light';
+    }
+    return mode;
+  }
+
+  applyTheme(theme, { skipSave = false } = {}) {
     const state = stateManager.getState();
-    state.theme = theme;
-    readerUI.els.readerViewport?.classList.remove('theme-light', 'theme-sepia', 'theme-dark');
-    readerUI.els.readerViewport?.classList.add(`theme-${theme}`);
+    const chosen = VALID_THEMES.includes(theme) ? theme : 'dark';
+    state.theme = chosen;
+    const resolved = this.resolveEffectiveTheme(chosen);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.uiTheme = resolved;
+    }
+    readerUI.els.readerViewport?.classList.remove('theme-light', 'theme-sepia', 'theme-dark', 'theme-amoled');
+    readerUI.els.readerViewport?.classList.add(`theme-${resolved}`);
     document.querySelectorAll('.theme-btn').forEach((btn) => {
-      const active = btn.dataset.theme === theme;
+      const active = btn.dataset.theme === chosen;
+      const isOled = btn.dataset.theme === 'amoled';
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       btn.className = active
-        ? 'theme-btn p-1.5 rounded-full text-[11px] font-semibold transition bg-white/[0.16] text-white shadow-sm ring-1 ring-white/[0.15] flex items-center justify-center gap-1'
-        : 'theme-btn p-1.5 rounded-full text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1';
+        ? `theme-btn ${isOled ? 'px-1.5 py-1 text-[9px] font-mono font-bold' : 'p-1.5 text-[11px] font-semibold'} rounded-full transition bg-white/[0.16] text-white shadow-sm ring-1 ring-white/[0.18] flex items-center justify-center gap-1`
+        : `theme-btn ${isOled ? 'px-1.5 py-1 text-[9px] font-mono font-bold' : 'p-1.5 text-[11px] font-medium'} rounded-full text-zinc-400 hover:text-zinc-200 transition flex items-center justify-center gap-1`;
     });
-    settingsManager.save(state);
+    if (!skipSave) settingsManager.save(state);
+    eventBus.emit('theme:changed', { theme: chosen, resolved });
+  }
+
+  applyAccentColor(accentId, { skipSave = false } = {}) {
+    const state = stateManager.getState();
+    const preset = ACCENT_PRESETS[accentId] || ACCENT_PRESETS.emerald;
+    state.accentColor = preset.id;
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      root.dataset.accent = preset.id;
+      root.style.setProperty('--accent-primary', preset.hex);
+      root.style.setProperty('--accent-emerald', preset.hex);
+      root.style.setProperty('--accent-light', preset.light);
+      root.style.setProperty('--accent-rgb', preset.rgb);
+    }
+    document.querySelectorAll('[data-accent-btn]').forEach((btn) => {
+      const active = btn.dataset.accentBtn === preset.id;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('ring-2', active);
+      btn.classList.toggle('ring-white', active);
+      btn.classList.toggle('opacity-100', active);
+      btn.classList.toggle('opacity-75', !active);
+    });
+    if (!skipSave) settingsManager.save(state);
+    eventBus.emit('accent:changed', preset);
   }
 
   applyTranslationMode(mode) {
@@ -886,7 +960,7 @@ export class AppUI {
   exportWordbookJson() {
     const state = stateManager.getState();
     const payload = {
-      version: '10.0.0',
+      version: APP_VERSION,
       exportedAt: new Date().toISOString(),
       savedWords: state.savedWords || [],
       history: state.history || [],

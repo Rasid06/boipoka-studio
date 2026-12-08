@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Multilingual Translation Service
+ * BoiPoka Studio v13 — Multilingual Translation Service
  * Supports all 24 canonical BCP 47 language choices, variant preservation,
  * mixed-language segment preservation, capability checks, and Instant cloud/offline fallback.
  */

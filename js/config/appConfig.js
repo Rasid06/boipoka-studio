@@ -1,8 +1,18 @@
 /**
- * BoiPoka Studio v7 — Runtime Configuration & Adaptive Device Profiling
+ * BoiPoka Studio v13 — Runtime Configuration & Adaptive Device Profiling
  */
 
 import { LANGUAGE_CODES, TRANSLATION_PROFILES } from './constants.js';
+
+export const VALID_THEMES = ['amoled', 'dark', 'sepia', 'light', 'system'];
+
+export const ACCENT_PRESETS = {
+  emerald: { id: 'emerald', label: 'Emerald', hex: '#10B981', light: '#34D399', rgb: '16, 185, 129' },
+  sky: { id: 'sky', label: 'Sky Blue', hex: '#0EA5E9', light: '#38BDF8', rgb: '14, 165, 233' },
+  violet: { id: 'violet', label: 'Royal Violet', hex: '#8B5CF6', light: '#A78BFA', rgb: '139, 92, 246' },
+  amber: { id: 'amber', label: 'Warm Amber', hex: '#F59E0B', light: '#FBBF24', rgb: '245, 158, 11' },
+  rose: { id: 'rose', label: 'Crimson Rose', hex: '#F43F5E', light: '#FB7185', rgb: '244, 63, 94' }
+};
 
 export const DEFAULT_USER_SETTINGS = {
   sourceLanguage: LANGUAGE_CODES.AUTO,
@@ -15,13 +25,37 @@ export const DEFAULT_USER_SETTINGS = {
   literaryStyle: 'literary',  // 'literary' | 'accessible' | 'academic'
   thinkingSpeed: 'fast',      // 'fast' | 'balanced' | 'deep'
   enableAsyncQc: true,
+  enableLookupHistory: true,
   model: 'gemini-3.5-flash-lite',
   customModel: '',
-  theme: 'light',
+  theme: 'dark',
+  accentColor: 'emerald',
+  uiLanguage: 'en',
+  reduceAnimations: false,
+  bnFontFamily: 'serif',
   bnFontSize: 16,
+  bnLineHeight: 1.85,
+  bnLetterSpacing: 0.01,
+  bnParagraphSpacing: 1.05,
+  readingAlign: 'left',
+  readingWidth: 'comfortable',
+  nightDimmer: 0,
+  bnVoiceMode: 'ai',
   bnVoicePref: 'bn-BD-NabanitaNeural',
   bnSpeed: 0.94,
+  bnPitch: 1.0,
+  bnVolume: 1.0,
+  audioQuality: 'high',
+  enableMediaSession: true,
   bnAutoPlay: false,
+  autoNextPageAudio: true,
+  autoPreTranslateNextPage: true,
+  dailyGoalMinutes: 20,
+  dailyGoalCards: 10,
+  dailyReminderEnabled: false,
+  autoScrollSpeed: 1.0,
+  keepScreenAwake: false,
+  developerMode: false,
   backendBaseUrl: '/api'
 };
 

@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Settings Modal UI (Secure Backend Proxy Status, Models & Audio)
+ * BoiPoka Studio v13 — Settings Modal UI (Secure Backend Proxy Status, Models & Audio)
  */
 
 import { apiClient } from '../api/apiClient.js';

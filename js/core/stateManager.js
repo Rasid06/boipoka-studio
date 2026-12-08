@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Centralized State Manager
+ * BoiPoka Studio v13 — Centralized State Manager
  */
 
 import { DEFAULT_USER_SETTINGS, detectDeviceCapabilities } from '../config/appConfig.js';
@@ -19,6 +19,9 @@ export function createInitialState() {
 
     // User preferences
     theme: DEFAULT_USER_SETTINGS.theme,
+    accentColor: DEFAULT_USER_SETTINGS.accentColor,
+    uiLanguage: DEFAULT_USER_SETTINGS.uiLanguage,
+    reduceAnimations: DEFAULT_USER_SETTINGS.reduceAnimations,
     sourceLanguage: DEFAULT_USER_SETTINGS.sourceLanguage, // 'auto' DEFAULT
     sourceVariant: DEFAULT_USER_SETTINGS.sourceVariant,
     targetLanguage: DEFAULT_USER_SETTINGS.targetLanguage, // 'bn' DEFAULT
@@ -29,9 +32,30 @@ export function createInitialState() {
     literaryStyle: DEFAULT_USER_SETTINGS.literaryStyle,
     thinkingSpeed: DEFAULT_USER_SETTINGS.thinkingSpeed,
     enableAsyncQc: DEFAULT_USER_SETTINGS.enableAsyncQc,
+    enableLookupHistory: DEFAULT_USER_SETTINGS.enableLookupHistory,
     model: DEFAULT_USER_SETTINGS.model,
     customModel: '',
     fetchedModels: [],
+    nightDimmer: DEFAULT_USER_SETTINGS.nightDimmer,
+    bnFontFamily: DEFAULT_USER_SETTINGS.bnFontFamily,
+    bnLineHeight: DEFAULT_USER_SETTINGS.bnLineHeight,
+    bnLetterSpacing: DEFAULT_USER_SETTINGS.bnLetterSpacing,
+    bnParagraphSpacing: DEFAULT_USER_SETTINGS.bnParagraphSpacing,
+    readingAlign: DEFAULT_USER_SETTINGS.readingAlign,
+    readingWidth: DEFAULT_USER_SETTINGS.readingWidth,
+    bnVoiceMode: DEFAULT_USER_SETTINGS.bnVoiceMode,
+    bnPitch: DEFAULT_USER_SETTINGS.bnPitch,
+    bnVolume: DEFAULT_USER_SETTINGS.bnVolume,
+    audioQuality: DEFAULT_USER_SETTINGS.audioQuality,
+    enableMediaSession: DEFAULT_USER_SETTINGS.enableMediaSession,
+    autoNextPageAudio: DEFAULT_USER_SETTINGS.autoNextPageAudio,
+    autoPreTranslateNextPage: DEFAULT_USER_SETTINGS.autoPreTranslateNextPage,
+    dailyGoalMinutes: DEFAULT_USER_SETTINGS.dailyGoalMinutes,
+    dailyGoalCards: DEFAULT_USER_SETTINGS.dailyGoalCards,
+    dailyReminderEnabled: DEFAULT_USER_SETTINGS.dailyReminderEnabled,
+    autoScrollSpeed: DEFAULT_USER_SETTINGS.autoScrollSpeed,
+    keepScreenAwake: DEFAULT_USER_SETTINGS.keepScreenAwake,
+    developerMode: DEFAULT_USER_SETTINGS.developerMode,
     backendBaseUrl: DEFAULT_USER_SETTINGS.backendBaseUrl,
     backendStatus: {
       available: null, // null | true | false

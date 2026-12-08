@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Language-Aware Translation & Page AI Cache
+ * BoiPoka Studio v13 — Language-Aware Translation & Page AI Cache
  *
  * Cache key ALWAYS includes:
  * - Normalized text hash

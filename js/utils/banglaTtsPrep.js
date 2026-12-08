@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v10 — Bangla TTS Text Cleanup & Natural Sentence Chunker
+ * BoiPoka Studio v13 — Bangla TTS Text Cleanup & Natural Sentence Chunker
  * Strips markdown/URL noise, normalizes Bengali pauses, and packs sentences
  * into natural 140–260 character chunks for low-latency neural playback.
  */

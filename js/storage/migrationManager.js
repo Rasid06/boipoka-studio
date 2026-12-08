@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Idempotent v7-to-v8 & v6-to-v8 Safe Data Migration Manager
+ * BoiPoka Studio v13 — Idempotent v7-to-v8 & v6-to-v8 Safe Data Migration Manager
  *
  * - Backs up v7/v6 localStorage data before migration.
  * - Migrates preferences, wordbook, reading progress, glossary, bookmarks, highlights, notes, OCR results, and metadata.

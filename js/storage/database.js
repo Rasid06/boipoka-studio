@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — High-Level Storage Repository
+ * BoiPoka Studio v13 — High-Level Storage Repository
  */
 
 import { CACHE_LIMITS } from '../config/constants.js';

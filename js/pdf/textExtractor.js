@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Hybrid PDF Text Extractor & Usability Evaluator
+ * BoiPoka Studio v13 — Hybrid PDF Text Extractor & Usability Evaluator
  * Preserves reading order, detects scanned/empty pages, and shares one canonical OCR cache contract.
  */
 

@@ -1,11 +1,24 @@
 /**
- * BoiPoka Studio v7 — Domain Constants, Curated Dictionary, Starter Flashcards & Model Presets
+ * BoiPoka Studio v13 — Domain Constants, Curated Dictionary, Starter Flashcards & Model Presets
  */
 
-export const APP_VERSION = '10.0.0';
-export const PROMPT_VERSION = 'v10.0';
-export const LANGUAGE_REGISTRY_VERSION = '10.0.0';
-export const DETECTOR_VERSION = 'v10.0-multi';
+import {
+  APP_NAME,
+  APP_VERSION,
+  APP_VERSION_BADGE,
+  DETECTOR_VERSION,
+  LANGUAGE_REGISTRY_VERSION,
+  PROMPT_VERSION
+} from './version.js';
+
+export {
+  APP_NAME,
+  APP_VERSION,
+  APP_VERSION_BADGE,
+  DETECTOR_VERSION,
+  LANGUAGE_REGISTRY_VERSION,
+  PROMPT_VERSION
+};
 export const PDF_SOFT_WARNING_MB = 50;
 export const PDF_SOFT_WARNING_BYTES = PDF_SOFT_WARNING_MB * 1024 * 1024;
 export const PDF_HARD_MAX_MOBILE_MB = 150;

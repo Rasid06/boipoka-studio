@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — OCR Capability Matrix & Traineddata Resolver
+ * BoiPoka Studio v13 — OCR Capability Matrix & Traineddata Resolver
  * Maps canonical language tags to verified Tesseract.js v5 traineddata IDs
  * without pretending unsupported languages have local OCR.
  */

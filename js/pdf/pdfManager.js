@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — PDF Document Lifecycle, Sample Book Generator & Auto Language Detection
+ * BoiPoka Studio v13 — PDF Document Lifecycle, Sample Book Generator & Auto Language Detection
  */
 
 import { jsPDF } from 'jspdf';

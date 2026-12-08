@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Accessible Combobox Language Pickers, Variants & Capability Control UI
+ * BoiPoka Studio v13 — Accessible Combobox Language Pickers, Variants & Capability Control UI
  */
 
 import { aiProvider } from '../api/aiProvider.js';

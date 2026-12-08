@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Evidence-Based Weighted Translation Quality Scorer
+ * BoiPoka Studio v13 — Evidence-Based Weighted Translation Quality Scorer
  *
  * Critical rule (v8 fix):
  * NEVER substitute fabricated default subscores for missing dimensions.

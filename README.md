@@ -1,8 +1,8 @@
-# BoiPoka Studio v10 — Smart Multilingual PDF Reader
+# BoiPoka Studio v13 — Smart Multilingual PDF & EPUB Reader
 
-BoiPoka Studio is a multilingual PDF reader and translation application built with Vite and an Express backend. The V10 interface includes PDF reading, language selection and auto-detection, OCR-related tools, AI-assisted page actions, and study features such as a wordbook and flashcards.
+BoiPoka Studio v13 is a multilingual PDF & EPUB reader and translation application built with Vite and an Express backend. The v13 interface includes enriched Library Dashboard shelves, PDF & EPUB reading, Bilingual Split-View, language selection and auto-detection across 24 languages, Camera/Photo OCR Scanner, Bilingual Quote Card Maker, fast streaming Bangla audiobook playback with Hands-Free AMOLED overlay, AI reading companion tools (Page AI, TQC & Glossary, Ask Your Book, Spoiler-Free Recap, Interactive Quiz), and persistent IndexedDB Wordbook & SM-2 Spaced Repetition Flashcards.
 
-> **Project version:** `10.0.0` (see `package.json`). Some optional AI features require a configured backend API key.
+> **Project version:** `13.0.0` (see `package.json`). Some optional AI features require a configured backend API key.
 
 ## Features
 

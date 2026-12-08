@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Multilingual Unicode Script Analyzer
+ * BoiPoka Studio v13 — Multilingual Unicode Script Analyzer
  * Identifies Unicode script distributions without conflating script identity with language identity.
  */
 

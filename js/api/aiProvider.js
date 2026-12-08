@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Provider-Independent AI & Capability Service
+ * BoiPoka Studio v13 — Provider-Independent AI & Capability Service
  */
 
 import { DEFAULT_USER_SETTINGS } from '../config/appConfig.js';

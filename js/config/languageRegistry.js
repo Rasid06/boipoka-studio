@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Central 24-Language Registry & BCP 47 / CLDR Canonicalizer
+ * BoiPoka Studio v13 — Central 24-Language Registry & BCP 47 / CLDR Canonicalizer
  *
  * Single source of truth for UI selectors, script/language detection,
  * translation capabilities, OCR capability matrix, RTL layout, and font stacks.

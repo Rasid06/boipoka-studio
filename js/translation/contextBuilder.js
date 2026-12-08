@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Surrounding Context & Glossary Context Builder
+ * BoiPoka Studio v13 — Surrounding Context & Glossary Context Builder
  * Extracts previous/following sentences and matching glossary constraints without sending the whole PDF.
  */
 

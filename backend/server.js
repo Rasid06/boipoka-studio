@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Secure Backend API Proxy & Production Static Server
+ * BoiPoka Studio v13 — Secure Backend API Proxy & Production Static Server
  */
 
 import 'dotenv/config';
@@ -125,7 +125,7 @@ export function createApp(overrides = {}) {
   app.get('/health', (_req, res) => {
     res.json({
       ok: true,
-      version: '10.0.0',
+      version: '13.0.0',
       provider: providerEntry.name,
       configured: providerEntry.service.isConfigured(),
       defaultModel: providerEntry.service.defaultModel,
@@ -213,11 +213,11 @@ export function startServer(overrides = {}) {
 
   const server = app.listen(port, () => {
     log.log(
-      `[BoiPoka Studio v10 Backend] http://localhost:${port} | provider=${providerEntry.name} | keyConfigured=${configured} | defaultModel=${providerEntry.service.defaultModel} | sessionCap=${limits.sessionDailyCap}/day | globalCap=${limits.globalDailyRequestCap}/day`
+      `[BoiPoka Studio v13 Backend] http://localhost:${port} | provider=${providerEntry.name} | keyConfigured=${configured} | defaultModel=${providerEntry.service.defaultModel} | sessionCap=${limits.sessionDailyCap}/day | globalCap=${limits.globalDailyRequestCap}/day`
     );
     if (!configured) {
       log.warn(
-        '[BoiPoka Studio v10 Backend] WARNING: GEMINI_API_KEY is missing or placeholder. AI routes will return HTTP 503 until configured.'
+        '[BoiPoka Studio v13 Backend] WARNING: GEMINI_API_KEY is missing or placeholder. AI routes will return HTTP 503 until configured.'
       );
     }
   });
@@ -227,11 +227,11 @@ export function startServer(overrides = {}) {
       const existing = await probeExistingBackend(port, overrides.fetchImpl);
       if (existing) {
         log.error(
-          `[BoiPoka Studio v10 Backend] Port ${port} is already in use by an active BoiPoka Studio server (version=${existing.version || 'unknown'}, provider=${existing.provider || 'unknown'}). Open http://localhost:${port} or stop the old server before restarting.`
+          `[BoiPoka Studio v13 Backend] Port ${port} is already in use by an active BoiPoka Studio server (version=${existing.version || 'unknown'}, provider=${existing.provider || 'unknown'}). Open http://localhost:${port} or stop the old server before restarting.`
         );
       } else {
         log.error(
-          `[BoiPoka Studio v10 Backend] Port ${port} is already in use by another process.\n` +
+          `[BoiPoka Studio v13 Backend] Port ${port} is already in use by another process.\n` +
             `  - Free the port (Windows CMD): for /f "tokens=5" %a in ('netstat -ano ^| findstr :${port} ^| findstr LISTENING') do taskkill /PID %a /F\n` +
             `  - Or start on another port: set PORT=${port + 1}&& npm start`
         );
@@ -244,7 +244,7 @@ export function startServer(overrides = {}) {
       return;
     }
 
-    log.error(`[BoiPoka Studio v10 Backend] Server error: ${err?.message || err}`);
+    log.error(`[BoiPoka Studio v13 Backend] Server error: ${err?.message || err}`);
     if (typeof overrides.onError === 'function') {
       overrides.onError(err);
     } else {

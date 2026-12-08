@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Application Entry Point
+ * BoiPoka Studio v13 — Application Entry Point
  * Initializes UI controls synchronously on DOMContentLoaded so buttons, language selectors,
  * PDF upload, and Sample Book are interactive immediately without waiting on IndexedDB.
  */
@@ -31,7 +31,8 @@ async function hydrateAsyncData() {
     const prefs = await settingsManager.load();
     applyPreferencesToState(state, prefs);
 
-    appUI.applyTheme(state.theme);
+    appUI.applyTheme(state.theme, { skipSave: true });
+    appUI.applyAccentColor(state.accentColor, { skipSave: true });
     appUI.applyTranslationMode(state.translationMode);
     languageUI.syncControlsFromState();
     languageUI.renderLanguageStatus();

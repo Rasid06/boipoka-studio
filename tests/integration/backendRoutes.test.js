@@ -455,7 +455,7 @@ test('Backend root GET /health and POST /api/ai/stream SSE endpoint respond prop
     assert.equal(rootHealth.status, 200);
     const rootData = await rootHealth.json();
     assert.equal(rootData.ok, true);
-    assert.equal(rootData.version, '10.0.0');
+    assert.equal(rootData.version, '13.0.0');
 
     const streamRes = await fetch(`${baseUrl}/api/ai/stream`, {
       method: 'POST',
@@ -642,8 +642,8 @@ test('startServer handles EADDRINUSE gracefully and identifies active BoiPoka St
 
     assert.equal(result.err.code, 'EADDRINUSE');
     assert.equal(result.existing?.ok, true);
-    assert.equal(result.existing?.version, '10.0.0');
-    assert.ok(errors.some((m) => m.includes(`Port ${occupiedPort} is already in use`) && m.includes('10.0.0')));
+    assert.equal(result.existing?.version, '13.0.0');
+    assert.ok(errors.some((m) => m.includes(`Port ${occupiedPort} is already in use`) && m.includes('13.0.0')));
   } finally {
     await new Promise((resolve) => blocker.close(resolve));
   }

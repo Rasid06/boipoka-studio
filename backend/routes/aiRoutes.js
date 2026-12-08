@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Validated, Quota-Protected AI Proxy Routes
+ * BoiPoka Studio v13 — Validated, Quota-Protected AI Proxy Routes
  */
 
 import express from 'express';

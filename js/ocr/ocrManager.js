@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Multilingual Hybrid OCR Queue Manager
+ * BoiPoka Studio v13 — Multilingual Hybrid OCR Queue Manager
  * - Independent per-page OCR model resolution in Auto mode
  * - Unified OCR cache contract & forceRetry invalidation of pageTextCache
  * - Current-page priority, pause/resume/cancel, single reusable worker lifecycle

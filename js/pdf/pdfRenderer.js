@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Prioritized Virtualized PDF Renderer with Canvas Pooling
+ * BoiPoka Studio v13 — Prioritized Virtualized PDF Renderer with Canvas Pooling
  */
 
 import { eventBus } from '../core/eventBus.js';

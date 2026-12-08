@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — No-Login Proxy Abuse Controls, Signed Anonymous Sessions & Request Validation
+ * BoiPoka Studio v13 — No-Login Proxy Abuse Controls, Signed Anonymous Sessions & Request Validation
  */
 
 import crypto from 'node:crypto';

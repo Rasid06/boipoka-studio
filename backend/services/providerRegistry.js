@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Server AI Provider Registry
+ * BoiPoka Studio v13 — Server AI Provider Registry
  * Abstracts the active AI provider so routes do not depend directly on one vendor.
  */
 

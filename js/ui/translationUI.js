@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Translation Lookup, Floating Tooltip & Page AI Studio UI
+ * BoiPoka Studio v13 — Translation Lookup, Floating Tooltip & Page AI Studio UI
  */
 
 import { aiProvider } from '../api/aiProvider.js';

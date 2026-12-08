@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Lightweight OCR Image Preprocessor
+ * BoiPoka Studio v13 — Lightweight OCR Image Preprocessor
  * Performs fast luminance grayscale, contrast enhancement, and optional Otsu binarization
  * only when the scanned image exhibits low contrast or uneven shading.
  */

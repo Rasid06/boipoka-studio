@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Translation Correction & Human-Approval Protection Service
+ * BoiPoka Studio v13 — Translation Correction & Human-Approval Protection Service
  *
  * Rules:
  * - Preserves original source text, initial translation, and reviewed translation separately.

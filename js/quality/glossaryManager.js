@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Document-Specific Glossary & Terminology Manager
+ * BoiPoka Studio v13 — Document-Specific Glossary & Terminology Manager
  */
 
 import { eventBus } from '../core/eventBus.js';

@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Translation Quality Control (TQC) & Document Glossary Panel UI
+ * BoiPoka Studio v13 — Translation Quality Control (TQC) & Document Glossary Panel UI
  */
 
 import { QUALITY_DISCLAIMER } from '../config/constants.js';

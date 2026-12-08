@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v10 — Free Microsoft Edge Neural TTS Service (Bangladeshi & Kolkata Bengali)
+ * BoiPoka Studio v13 — Free Microsoft Edge Neural TTS Service (Bangladeshi & Kolkata Bengali)
  * Lazily connects per request, escapes SSML input, caches last 100 MP3 clips via SHA-256 LRU,
  * and returns HTTP 503 cleanly when offline or unreachable.
  */

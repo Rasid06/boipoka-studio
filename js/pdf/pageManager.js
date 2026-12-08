@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Page Navigation, Zoom & Reading Progress Manager
+ * BoiPoka Studio v13 — Page Navigation, Zoom & Reading Progress Manager
  */
 
 import { eventBus } from '../core/eventBus.js';

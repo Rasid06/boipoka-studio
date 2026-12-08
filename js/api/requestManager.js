@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Request Deduplication, Concurrency Control & Cancellation Manager
+ * BoiPoka Studio v13 — Request Deduplication, Concurrency Control & Cancellation Manager
  */
 
 import { perfMonitor } from '../utils/performance.js';

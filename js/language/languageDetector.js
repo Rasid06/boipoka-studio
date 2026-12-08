@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Multilingual Language Detection Engine
+ * BoiPoka Studio v13 — Multilingual Language Detection Engine
  *
  * Combines Unicode script analysis, lexical/character/n-gram statistical scoring
  * across all 24 supported choices, bounded detection caching, N-language mixed

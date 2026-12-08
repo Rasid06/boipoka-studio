@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Canonical OCR Result Cache (IndexedDB + In-Memory)
+ * BoiPoka Studio v13 — Canonical OCR Result Cache (IndexedDB + In-Memory)
  * Keyed by SHA-256 documentId, page number, engine/version, and resolved traineddata.
  */
 

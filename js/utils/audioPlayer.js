@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Bilingual Audio Engine (English + Multi-Tier Bengali TTS)
+ * BoiPoka Studio v13 — Bilingual Audio Engine (English + Multi-Tier Bengali TTS)
  * Preserves v6 Neural Browser TTS + Cloud Bangla TTS Fallback + Preloading + Keep-Alive
  */
 

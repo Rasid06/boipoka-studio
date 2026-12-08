@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Performance Diagnostics & Resource Telemetry
+ * BoiPoka Studio v13 — Performance Diagnostics & Resource Telemetry
  */
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());

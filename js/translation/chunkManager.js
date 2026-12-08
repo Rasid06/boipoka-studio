@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Multilingual Context-Aware Text Chunking
+ * BoiPoka Studio v13 — Multilingual Context-Aware Text Chunking
  * Handles Latin (.!?), Bangla (।), Arabic (؟), CJK (。！？), newlines, and spaceless CJK runs.
  */
 

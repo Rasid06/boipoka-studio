@@ -34,7 +34,7 @@ function buildMinimalPdf({ text = '', imageOnly = false, padToLength = 0 } = {})
       `5 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`
     );
   } else {
-    const escaped = String(text || 'Hello BoiPoka v9').replace(/[()\\]/g, (ch) => `\\${ch}`);
+    const escaped = String(text || 'Hello BoiPoka v13').replace(/[()\\]/g, (ch) => `\\${ch}`);
     const stream = `BT /F1 14 Tf 40 150 Td (${escaped}) Tj ET`;
     objects.push(
       '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 240] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n'
@@ -484,9 +484,9 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       assert.match(oversizeResult, /200 MB|150 MB|exceeds/i);
 
       // C. Normal text PDF upload + Page AI mocked translation + overlay bounds check
-      const normalPdf = buildMinimalPdf({ text: 'BoiPoka Studio v9 normal English sentence for reading and translation.' });
+      const normalPdf = buildMinimalPdf({ text: 'BoiPoka Studio v13 normal English sentence for reading and translation.' });
       await page.locator('#emptyFileInput').setInputFiles({
-        name: 'normal-v9.pdf',
+        name: 'normal-v13.pdf',
         mimeType: 'application/pdf',
         buffer: normalPdf
       });
@@ -501,12 +501,12 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       // D. Mixed-language PDF upload (Latin + accented French/German + numeric tokens)
       const mixedPdf = buildMinimalPdf({ text: 'Hello world! Bonjour Paris 2026 — Deutsch Strasse 42.' });
       await page.locator('#pdfFileInput').setInputFiles({
-        name: 'mixed-v9.pdf',
+        name: 'mixed-v13.pdf',
         mimeType: 'application/pdf',
         buffer: mixedPdf
       });
       await page.waitForFunction(
-        () => document.getElementById('docTitleLabel')?.textContent?.includes('mixed-v9.pdf'),
+        () => document.getElementById('docTitleLabel')?.textContent?.includes('mixed-v13.pdf'),
         { timeout: 15000 }
       );
 
@@ -599,7 +599,7 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       await context.close();
     });
 
-    await t.test('4. BoiPoka v10 checklist: desktop split-view mini-bar, single-row toolbar, QC sync, neutral-to-amber bookmark & reload persistence', async () => {
+    await t.test('4. BoiPoka v13 checklist: desktop split-view mini-bar, single-row toolbar, QC sync, neutral-to-amber bookmark & reload persistence', async () => {
       const context = await browser.newContext({ viewport: { width: 1366, height: 860 } });
       const page = await context.newPage();
       const pageErrors = [];
@@ -1050,7 +1050,7 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       assert.equal(canvasAudit.pageVal, '175');
       assert.ok(canvasAudit.progressW > 65 && canvasAudit.progressW < 72, `Progress bar at 175/255 should be ~68.6% (got ${canvasAudit.progressW}%)`);
 
-      assert.deepEqual(pageErrors, [], `Unexpected page errors in v10 E2E checklist: ${pageErrors.join('; ')}`);
+      assert.deepEqual(pageErrors, [], `Unexpected page errors in v13 E2E checklist: ${pageErrors.join('; ')}`);
       await context.close();
     });
 

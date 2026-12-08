@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Translation Quality Control (TQC) Orchestrator
+ * BoiPoka Studio v13 — Translation Quality Control (TQC) Orchestrator
  */
 
 import { requestManager } from '../api/requestManager.js';

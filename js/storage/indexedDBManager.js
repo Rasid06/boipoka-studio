@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Versioned IndexedDB Manager with Bounded Eviction & Fallback
+ * BoiPoka Studio v13 — Versioned IndexedDB Manager with Bounded Eviction & Fallback
  */
 
 export const IDB_NAME = 'boipoka_studio_v8';

@@ -292,7 +292,7 @@ test('mixed-script splitting, single Latin word AI avoidance, CJK Intl.Segmenter
   assert.equal(matchSpeechSynthesisVoice(voices, 'de'), null);
 });
 
-test('integration v10: QC post-edit syncs active view, Context Nuance, Recent Lookups & Saved by ID + reading scale persistence', async () => {
+test('integration v13: QC post-edit syncs active view, Context Nuance, Recent Lookups & Saved by ID + reading scale persistence', async () => {
   await translationCache.clearAll();
   const state = stateManager.getState();
   state.sourceLanguage = 'en';

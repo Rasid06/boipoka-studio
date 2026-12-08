@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Metadata-Driven Language Configuration & Direction Helpers
+ * BoiPoka Studio v13 — Metadata-Driven Language Configuration & Direction Helpers
  */
 
 import { LANGUAGE_CODES } from '../config/constants.js';

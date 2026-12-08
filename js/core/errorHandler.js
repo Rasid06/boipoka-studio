@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Centralized Error Handling & Recovery System
+ * BoiPoka Studio v13 — Centralized Error Handling & Recovery System
  * Never swallows errors silently; never leaks raw credentials or sensitive stack traces.
  */
 

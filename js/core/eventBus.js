@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Lightweight Typed EventBus
+ * BoiPoka Studio v13 — Lightweight Typed EventBus
  */
 
 export class EventBus {

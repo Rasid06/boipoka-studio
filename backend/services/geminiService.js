@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v9 — Server-Side Gemini AI Provider Service
+ * BoiPoka Studio v13 — Server-Side Gemini AI Provider Service
  * Keeps GEMINI_API_KEY strictly on the server; enforces verified models, maxOutputTokens,
  * thinkingConfig, timeouts, and sanitized upstream errors.
  */

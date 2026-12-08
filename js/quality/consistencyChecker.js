@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Document-Wide Terminology Consistency Checker
+ * BoiPoka Studio v13 — Document-Wide Terminology Consistency Checker
  * Flags inconsistent translations of the same source term and glossary violations,
  * while permitting valid context-dependent variations when flagged.
  */

@@ -9,10 +9,55 @@
   --font-bn-book: 'Noto Serif Bengali', 'Hind Siliguri', serif;
   --font-serif: 'Crimson Pro', Georgia, serif;
   --font-mono: 'JetBrains Mono', monospace;
-  --surface-topbar: #141517;
-  --surface-canvas: #111214;
-  --surface-sidebar: #13161b;
+  --surface-topbar: #0b0f14;
+  --surface-canvas: #0b0f14;
+  --surface-panel: #11161d;
+  --surface-sidebar: #11161d;
+  --surface-amoled: #000000;
+  --border-subtle: rgba(255, 255, 255, 0.10);
   --accent-emerald: #10b981;
+  --accent-primary: #10b981;
+  --accent-light: #34d399;
+  --accent-rgb: 16, 185, 129;
+}
+
+/* v13 Theme Modes: Dark (#0B0F14 / #11161D), AMOLED (#000000), Sepia, Light */
+:root[data-ui-theme="amoled"] {
+  --surface-topbar: #000000;
+  --surface-canvas: #000000;
+  --surface-panel: #05070a;
+  --surface-sidebar: #000000;
+}
+
+:root[data-ui-theme="sepia"] {
+  --surface-topbar: #17140f;
+  --surface-canvas: #1c1812;
+  --surface-panel: #211c15;
+  --surface-sidebar: #191510;
+}
+
+:root[data-ui-theme="light"] {
+  --surface-topbar: #0f141b;
+  --surface-canvas: #e5e7eb;
+  --surface-panel: #11161d;
+  --surface-sidebar: #11161d;
+}
+
+.bp-surface-topbar {
+  background-color: var(--surface-topbar);
+}
+.bp-surface-canvas {
+  background-color: var(--surface-canvas);
+}
+.bp-surface-panel {
+  background-color: var(--surface-panel);
+}
+.bp-surface-sidebar {
+  background-color: var(--surface-sidebar);
+}
+.bp-accent-glow:hover {
+  border-color: rgba(var(--accent-rgb), 0.38);
+  box-shadow: 0 0 22px -6px rgba(var(--accent-rgb), 0.25);
 }
 
 html,
@@ -69,17 +114,27 @@ body {
   filter: sepia(0.28) brightness(0.96) contrast(0.98);
 }
 .theme-dark .pdf-page-wrapper {
-  background-color: #1E1F22;
-  border-color: rgba(255, 255, 255, 0.08);
+  background-color: #161b22;
+  border-color: rgba(255, 255, 255, 0.10);
 }
 .theme-dark .pdf-page-wrapper canvas {
-  filter: invert(0.88) hue-rotate(180deg) contrast(0.95);
+  filter: invert(0.89) hue-rotate(180deg) contrast(0.96);
 }
 .theme-dark.dark-preserve-photos .pdf-page-wrapper {
-  background-color: #1E1F22;
+  background-color: #161b22;
 }
 .theme-dark.dark-preserve-photos .pdf-page-wrapper canvas {
   filter: brightness(0.86) contrast(1.02);
+}
+.theme-amoled .pdf-page-wrapper {
+  background-color: #000000;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.theme-amoled .pdf-page-wrapper canvas {
+  filter: invert(0.95) hue-rotate(180deg) contrast(1.06);
+}
+.theme-amoled.dark-preserve-photos .pdf-page-wrapper canvas {
+  filter: brightness(0.80) contrast(1.08);
 }
 
 /* Printed-Book Bengali & Multilingual Prose Styling (1.75+ line-height) */

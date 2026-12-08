@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Multilingual Translation Validator
+ * BoiPoka Studio v13 — Multilingual Translation Validator
  * Runs deterministic script/number/completeness checks + 10-criteria AI quality review
  * without fabricating missing subscores.
  */

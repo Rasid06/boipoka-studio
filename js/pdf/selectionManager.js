@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — PDF Text Selection & Mobile 1-Tap Word Extraction
+ * BoiPoka Studio v13 — PDF Text Selection & Mobile 1-Tap Word Extraction
  * Supports both Latin/English and Bengali Unicode script tokens.
  */
 

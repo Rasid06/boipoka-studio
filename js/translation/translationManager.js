@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v8 — Multilingual Translation & Page AI Manager
+ * BoiPoka Studio v13 — Multilingual Translation & Page AI Manager
  * Coordinates language-pair contracts, capability checks, target-change refresh,
  * same-language skipping, glossary context, caching, deduplication, and Async TQC.
  */

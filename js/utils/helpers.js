@@ -1,5 +1,5 @@
 /**
- * BoiPoka Studio v7 — Pure Helper Functions
+ * BoiPoka Studio v13 — Pure Helper Functions
  */
 
 export function escapeHtml(str) {
