@@ -107,6 +107,7 @@ export class GeminiServerService {
     thinkingSpeed = 'fast',
     systemInstruction = '',
     userPrompt = '',
+    inlineImage = null,
     responseSchema = null,
     temperature = 0.25,
     maxOutputTokens = null,
@@ -149,8 +150,19 @@ export class GeminiServerService {
       generationConfig.responseSchema = responseSchema;
     }
 
+    const userParts = [];
+    if (inlineImage && inlineImage.mimeType && inlineImage.data) {
+      userParts.push({
+        inlineData: {
+          mimeType: String(inlineImage.mimeType),
+          data: String(inlineImage.data)
+        }
+      });
+    }
+    userParts.push({ text: userPrompt });
+
     const payload = {
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      contents: [{ role: 'user', parts: userParts }],
       generationConfig
     };
     if (systemInstruction) {
@@ -191,6 +203,7 @@ export class GeminiServerService {
             thinkingSpeed,
             systemInstruction,
             userPrompt,
+            inlineImage,
             responseSchema,
             temperature,
             maxOutputTokens: clampedOut,
@@ -211,6 +224,7 @@ export class GeminiServerService {
               thinkingSpeed,
               systemInstruction,
               userPrompt,
+              inlineImage,
               responseSchema,
               temperature,
               maxOutputTokens: clampedOut,
@@ -331,8 +345,19 @@ export class GeminiServerService {
       generationConfig.responseSchema = responseSchema;
     }
 
+    const userParts = [];
+    if (inlineImage && inlineImage.mimeType && inlineImage.data) {
+      userParts.push({
+        inlineData: {
+          mimeType: String(inlineImage.mimeType),
+          data: String(inlineImage.data)
+        }
+      });
+    }
+    userParts.push({ text: userPrompt });
+
     const payload = {
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      contents: [{ role: 'user', parts: userParts }],
       generationConfig
     };
     if (systemInstruction) {

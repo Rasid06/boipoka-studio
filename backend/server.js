@@ -74,6 +74,7 @@ export function createApp(overrides = {}) {
   );
 
   const maxBodyKb = Math.max(8, Number(overrides.maxBodyKb ?? process.env.MAX_REQUEST_BODY_KB ?? 64) || 64);
+  app.use('/api/ai/vision', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: `${maxBodyKb}kb` }));
 
   const limiter = rateLimit({

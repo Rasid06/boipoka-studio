@@ -137,9 +137,11 @@ import { askBookUI } from './askBookUI.js';
 import { exportUI } from './exportUI.js';
 import { qualityUI } from './qualityUI.js';
 import { quizUI } from './quizUI.js';
+import { quoteCardUI } from './quoteCardUI.js';
 import { readerUI } from './readerUI.js';
 import { readerToolsUI } from './readerToolsUI.js';
 import { recapUI } from './recapUI.js';
+import { scannerUI } from './scannerUI.js';
 import { settingsUI } from './settingsUI.js';
 import { splitViewUI } from './splitViewUI.js';
 import { translationUI } from './translationUI.js';
@@ -268,6 +270,10 @@ export class AppUI {
     askBookUI.init();
     recapUI.init();
     quizUI.init();
+    scannerUI.init({
+      onSaveWord: (entry) => this.saveWordToWordbook(entry)
+    });
+    quoteCardUI.init();
     libraryUI.init({
       onSaveWord: (entry) => this.saveWordToWordbook(entry),
       onOpenVoiceStudio: () => {
@@ -735,6 +741,8 @@ export class AppUI {
         readerToolsUI.closeNotebookDrawer();
         document.getElementById('highlightComposerModal')?.classList.add('hidden');
         document.getElementById('eyeShieldPopover')?.classList.add('hidden');
+        scannerUI.close();
+        quoteCardUI.close();
         this.els.aboutModal?.classList.add('hidden');
         this.els.perfModal?.classList.add('hidden');
         document.getElementById('shelfAssignModal')?.classList.add('hidden');

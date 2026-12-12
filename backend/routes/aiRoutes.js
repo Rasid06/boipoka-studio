@@ -161,6 +161,103 @@ export function createAiRouter(providerEntry, options = {}) {
     }
   });
 
+  // Multimodal Printed Book & Study Note Vision OCR + Translation endpoint
+  router.post('/ai/vision', async (req, res) => {
+    const body = req.body ?? {};
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ ok: false, code: 'INVALID_BODY', error: 'JSON object request body is required.' });
+    }
+
+    const mimeType = String(body.mimeType || '').trim().toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+      return res.status(400).json({
+        ok: false,
+        code: 'INVALID_IMAGE_MIME',
+        error: 'Supported image formats are JPEG, PNG, and WEBP.'
+      });
+    }
+
+    const rawBase64 = String(body.imageBase64 || '').replace(/^data:image\/[a-z+]+;base64,/i, '').trim();
+    if (!rawBase64 || rawBase64.length < 32) {
+      return res.status(400).json({ ok: false, code: 'EMPTY_IMAGE', error: 'Image payload is missing or empty.' });
+    }
+    if (rawBase64.length > 3_800_000) {
+      return res.status(413).json({
+        ok: false,
+        code: 'IMAGE_TOO_LARGE',
+        error: 'Compressed image payload exceeds 3.5 MB limit.'
+      });
+    }
+
+    const modelCheck = validateModelSelection(body.model, allowedModels, service.defaultModel);
+    if (!modelCheck.ok) {
+      return res.status(modelCheck.status).json({ ok: false, code: modelCheck.code, error: modelCheck.error });
+    }
+
+    const targetLanguage = String(body.targetLanguage || 'bn').slice(0, 24);
+    const targetLanguageName = String(body.targetLanguageName || 'Bangla (বাংলা)').slice(0, 64);
+
+    const trackingKey = req.anonSession?.trackingKey || `ip:${req.ip || 'unknown'}`;
+    const slot = abuseGuard.acquireQuotaSlot({
+      trackingKey,
+      inputTokens: 650,
+      reservedOutputTokens: Math.min(2048, abuseGuard.maxOutputTokens)
+    });
+    if (!slot.ok) {
+      return res.status(slot.status).json({ ok: false, code: slot.code, error: slot.error });
+    }
+
+    try {
+      const result = await service.generate({
+        model: modelCheck.model,
+        thinkingSpeed: 'fast',
+        systemInstruction: `You are BoiPoka Studio v13 Printed Book & Study Note Vision Reader. Accurately transcribe all visible printed or handwritten text from the image, identify its language, translate it into natural literary ${targetLanguageName} [${targetLanguage}], provide a brief literary/contextual study note in ${targetLanguageName}, and extract up to 6 key vocabulary words with ${targetLanguageName} meanings.`,
+        userPrompt: `Extract text, detect source language, translate into ${targetLanguageName} [${targetLanguage}], add contextual notes, and list key vocabulary. Return strict JSON.`,
+        inlineImage: {
+          mimeType,
+          data: rawBase64
+        },
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            detectedLanguage: { type: 'STRING' },
+            extractedText: { type: 'STRING' },
+            translation: { type: 'STRING' },
+            notes: { type: 'STRING' },
+            vocabulary: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  word: { type: 'STRING' },
+                  pos: { type: 'STRING' },
+                  meaning: { type: 'STRING' }
+                },
+                required: ['word', 'meaning']
+              }
+            }
+          },
+          required: ['detectedLanguage', 'extractedText', 'translation']
+        },
+        temperature: 0.2,
+        maxOutputTokens: Math.min(2048, abuseGuard.maxOutputTokens)
+      });
+      slot.release(result.estimatedOutputTokens ?? null);
+      return res.json({
+        ok: true,
+        provider: result.provider,
+        model: result.model,
+        latencyMs: result.latencyMs,
+        text: result.text,
+        data: result.data
+      });
+    } catch (err) {
+      slot.release(0);
+      const safe = sanitizePublicError(err);
+      return res.status(safe.status).json({ ok: false, code: safe.code, error: safe.message });
+    }
+  });
+
   // Streaming SSE endpoint for progressive AI translation rendering
   router.post('/ai/stream', async (req, res) => {
     const validated = validateGenerateRequest(

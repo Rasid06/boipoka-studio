@@ -531,7 +531,7 @@ export class ReaderUI {
       this.viewportResizeObserver = new ResizeObserver((entries) => {
         if (!stateManager.getState().pdfDoc) return;
         const nextWidth = entries?.[0]?.contentRect?.width ?? this.els.readerViewport?.clientWidth ?? 0;
-        if (!nextWidth || Math.abs(nextWidth - this.lastContainerWidth) < 14) return;
+        if (!nextWidth || Math.abs(nextWidth - this.lastContainerWidth) < 26) return;
         this.lastContainerWidth = nextWidth;
         clearTimeout(this.resizeFitTimer);
         this.resizeFitTimer = setTimeout(() => {
@@ -563,6 +563,7 @@ export class ReaderUI {
       this.els.emptyStateContainer?.classList.add('hidden');
       this.els.pdfPagesContainer?.classList.toggle('hidden', isEpub);
       this.els.epubReaderContainer?.classList.toggle('hidden', !isEpub);
+      this.lastContainerWidth = this.els.readerViewport?.clientWidth || this.lastContainerWidth;
       if (this.els.subOcrPageBtn) {
         this.els.subOcrPageBtn.disabled = isEpub;
       }

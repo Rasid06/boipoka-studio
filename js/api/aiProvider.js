@@ -177,6 +177,35 @@ export class AiProvider {
     });
     return res.data;
   }
+
+  async analyzeBookImage({
+    imageBase64,
+    mimeType = 'image/jpeg',
+    targetLanguage = 'bn',
+    targetLanguageName = 'Bangla (বাংলা)',
+    model = null,
+    signal = null
+  }) {
+    const state = stateManager.getState();
+    const targetModel = normalizeModelId(model || this.getActiveModel());
+    const res = await apiClient.generateVision(
+      {
+        model: targetModel,
+        mimeType,
+        imageBase64,
+        targetLanguage,
+        targetLanguageName
+      },
+      signal
+    );
+    return {
+      data: res.data ?? null,
+      text: res.text ?? '',
+      model: res.model || targetModel,
+      provider: res.provider || state.backendStatus?.provider || 'gemini',
+      latencyMs: res.latencyMs || 0
+    };
+  }
 }
 
 export const aiProvider = new AiProvider();

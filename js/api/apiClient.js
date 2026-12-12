@@ -165,6 +165,10 @@ export class ApiClient {
     return this._postOrGet('/ai/generate', 'POST', payload, signal);
   }
 
+  async generateVision(payload, signal = null) {
+    return this._postOrGet('/ai/vision', 'POST', payload, signal, { maxRetries: 1 });
+  }
+
   /**
    * Stream progressive SSE chunks from /api/ai/stream, falling back cleanly to /api/ai/generate if unsupported.
    */
