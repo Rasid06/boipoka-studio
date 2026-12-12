@@ -521,21 +521,36 @@
 
     <!-- RIGHT AI SIDEBAR (#11161D: Two-Pane >=1024px, Slide-Over Drawer <1024px) -->
     <aside id="vocabSidebar" class="hidden lg:flex w-full sm:w-[400px] lg:w-[420px] bp-surface-sidebar bg-[#11161D] border-l border-white/10 flex-col shrink-0 z-40 lg:z-10 fixed lg:static inset-y-0 right-0 shadow-2xl lg:shadow-none select-none">
-      <div class="px-3 pt-2.5 pb-1.5 border-b border-white/10 flex items-center justify-between gap-2 bp-surface-sidebar bg-[#11161D]">
-        <div class="grid grid-cols-5 gap-1 w-full">
-          <button type="button" data-tab="lookup" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-white/[0.08] text-white transition flex items-center justify-center gap-1 whitespace-nowrap">
-            <i data-lucide="search" class="w-3 h-3 text-[#10B981] shrink-0"></i><span>Lookup</span>
+      <div class="px-2.5 pt-2 pb-1.5 border-b border-white/10 flex items-center justify-between gap-1.5 bp-surface-sidebar bg-[#11161D]">
+        <div id="studioTabStrip" class="flex items-center gap-1 overflow-x-auto no-scrollbar w-full py-0.5">
+          <button type="button" data-tab="lookup" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-white/[0.08] text-white transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="search" class="w-3 h-3 text-[#10B981] shrink-0"></i><span class="font-bn">খুঁজুন</span>
           </button>
-          <button type="button" data-tab="pageai" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap">
-            <i data-lucide="book-open-text" class="w-3 h-3 text-violet-400 shrink-0"></i><span>Page AI</span>
+          <button type="button" data-tab="pageai" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="book-open-text" class="w-3 h-3 text-violet-400 shrink-0"></i><span class="font-bn">পৃষ্ঠা AI</span>
           </button>
-          <button type="button" data-tab="quality" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap">
-            <i data-lucide="check-circle" class="w-3 h-3 text-emerald-300 shrink-0"></i><span>QC</span>
+          <button type="button" data-tab="quality" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="check-circle" class="w-3 h-3 text-emerald-300 shrink-0"></i><span class="font-bn">মান যাচাই</span>
           </button>
-          <button type="button" data-tab="saved" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap">
-            <i data-lucide="bookmark" class="w-3 h-3 text-amber-400 shrink-0"></i><span>Saved (<span id="tabSavedCount">0</span>)</span>
+          <button type="button" data-tab="bookmarks" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="bookmark" class="w-3 h-3 text-amber-300 shrink-0"></i><span class="font-bn">বুকমার্ক (<span id="tabBookmarksCount">0</span>)</span>
           </button>
-          <button type="button" data-tab="flashcards" class="sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap">
+          <button type="button" data-tab="export" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="download" class="w-3 h-3 text-teal-300 shrink-0"></i><span class="font-bn">এক্সপোর্ট</span>
+          </button>
+          <button type="button" data-tab="askbook" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="message-square" class="w-3 h-3 text-sky-400 shrink-0"></i><span class="font-bn">বইকে জিজ্ঞাসা</span>
+          </button>
+          <button type="button" data-tab="recap" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="users" class="w-3 h-3 text-rose-300 shrink-0"></i><span class="font-bn">গল্প ও চরিত্র</span>
+          </button>
+          <button type="button" data-tab="quiz" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="graduation-cap" class="w-3 h-3 text-emerald-300 shrink-0"></i><span class="font-bn">কুইজ</span>
+          </button>
+          <button type="button" data-tab="saved" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
+            <i data-lucide="star" class="w-3 h-3 text-amber-400 shrink-0"></i><span>Saved (<span id="tabSavedCount">0</span>)</span>
+          </button>
+          <button type="button" data-tab="flashcards" class="sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0">
             <i data-lucide="layers" class="w-3 h-3 text-sky-400 shrink-0"></i><span>Cards (<span id="tabCardsCount">6</span>)</span>
           </button>
         </div>
@@ -585,6 +600,7 @@
               <div class="flex items-center gap-0.5 shrink-0">
                 <button id="sbSpeakBtn" type="button" title="Listen Source Pronunciation" class="p-1.5 rounded-lg hover:bg-white/[0.07] text-sky-400 transition"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
                 <button id="sbCopyBtn" type="button" title="Copy Translation" class="p-1.5 rounded-lg hover:bg-white/[0.07] text-zinc-400 hover:text-white transition"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                <button id="sbQuoteCardBtn" type="button" title="Create Bilingual Quote Card" class="p-1.5 rounded-lg hover:bg-white/[0.07] text-emerald-300 transition"><i data-lucide="quote" class="w-4 h-4"></i></button>
                 <button id="sbSaveBtn" type="button" aria-pressed="false" title="Save to Wordbook" class="p-1.5 rounded-lg hover:bg-white/[0.07] text-zinc-400 hover:text-amber-300 transition"><i data-lucide="bookmark" class="w-4 h-4"></i></button>
               </div>
             </div>
@@ -653,9 +669,21 @@
                 <span>P.</span>
                 <input id="pageAiTargetPageInput" type="number" min="1" value="1" class="w-9 bg-transparent text-center text-zinc-100 font-mono focus:outline-none" />
               </label>
-              <button id="bnFontDecBtn" type="button" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300">A-</button>
-              <button id="bnFontIncBtn" type="button" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300">A+</button>
-              <button id="copyPageAiBtn" type="button" class="p-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300"><i data-lucide="copy" class="w-3 h-3"></i></button>
+              <button id="bnFontDecBtn" type="button" title="Decrease Bangla font size" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300">A-</button>
+              <button id="bnFontIncBtn" type="button" title="Increase Bangla font size" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300">A+</button>
+              <button id="pageAiFontToggleBtn" type="button" title="Toggle Bangla Sans / Serif Book Font" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-emerald-300 font-semibold">Serif</button>
+              <button id="pageAiLineHeightBtn" type="button" title="Cycle Bangla Line Height" class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300 font-mono">1.85</button>
+              <button id="pageAiQuoteCardBtn" type="button" title="Create Bilingual Quote Card from Page" class="p-1 rounded-md bg-zinc-900 border border-zinc-800 text-amber-300"><i data-lucide="quote" class="w-3 h-3"></i></button>
+              <button id="copyPageAiBtn" type="button" title="Copy Page AI output" class="p-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300"><i data-lucide="copy" class="w-3 h-3"></i></button>
+            </div>
+          </div>
+
+          <div id="pageAiToneBar" class="flex items-center justify-between gap-2 pt-1">
+            <span class="text-[10px] text-zinc-400">Tone:</span>
+            <div class="flex items-center gap-1 bg-zinc-900 p-0.5 rounded-lg border border-zinc-800">
+              <button type="button" data-pageai-tone="literary" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Literary</button>
+              <button type="button" data-pageai-tone="accessible" class="px-2 py-0.5 rounded-md text-[10px] font-medium text-zinc-400 hover:text-zinc-200 border border-transparent">Modern</button>
+              <button type="button" data-pageai-tone="academic" class="px-2 py-0.5 rounded-md text-[10px] font-medium text-zinc-400 hover:text-zinc-200 border border-transparent">Academic</button>
             </div>
           </div>
 
@@ -823,6 +851,96 @@
           </div>
         </div>
       </div>
+
+      <!-- TAB 4 (V13 STUDIO): বুকমার্ক (BOOKMARKS) -->
+      <div id="tabPanelBookmarks" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div class="p-3.5 rounded-2xl bg-white/[0.025] border border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bn text-xs font-semibold text-amber-300">পৃষ্ঠা বুকমার্ক • Page Bookmarks</span>
+            <span class="text-[10px] font-mono text-zinc-400">Instant Jump</span>
+          </div>
+          <button id="studioToggleBookmarkBtn" type="button" class="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold transition">+ Bookmark Current Page</button>
+        </div>
+        <div id="studioBookmarksList" class="space-y-2 flex-1 overflow-y-auto"></div>
+      </div>
+
+      <!-- TAB 5 (V13 STUDIO): এক্সপোর্ট (BILINGUAL EXPORT STUDIO) -->
+      <div id="tabPanelExport" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3.5">
+        <div class="p-4 rounded-2xl bg-white/[0.025] border border-white/10 space-y-3">
+          <div>
+            <h4 class="font-bn text-sm font-bold text-white">দ্বিভাষিক স্টাডি প্যাক এক্সপোর্ট</h4>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Export translations, multi-color highlights, personal notes &amp; saved vocabulary.</p>
+          </div>
+          <p id="exportSummaryStats" class="px-2.5 py-1.5 rounded-xl bg-[#0B0F14] border border-white/10 text-[11px] font-mono text-emerald-300">Ready to export</p>
+          <div class="space-y-2 text-xs text-zinc-200">
+            <label class="flex items-center gap-2 cursor-pointer"><input id="expIncTranslations" type="checkbox" checked class="rounded" /><span>Include Cached Page Translations (বাংলা অনুবাদ)</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input id="expIncHighlights" type="checkbox" checked class="rounded" /><span>Include Highlights &amp; Personal Study Notes</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input id="expIncBookmarks" type="checkbox" checked class="rounded" /><span>Include Bookmarks</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input id="expIncVocab" type="checkbox" checked class="rounded" /><span>Include Saved Wordbook Vocabulary</span></label>
+          </div>
+          <div class="grid grid-cols-1 gap-2 pt-1">
+            <button id="exportDownloadMdBtn" type="button" class="py-2.5 px-3.5 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i><span>Download Markdown (.md)</span>
+            </button>
+            <button id="exportDownloadHtmlBtn" type="button" class="py-2.5 px-3.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-200 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Download Printable Study Pack (.html)</span>
+            </button>
+            <button id="exportCopyMdBtn" type="button" class="py-2 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-zinc-200 text-xs font-medium transition">Copy Markdown to Clipboard</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 6 (V13 STUDIO): বইকে জিজ্ঞাসা (ASK YOUR BOOK) -->
+      <div id="tabPanelAskBook" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bn text-xs font-semibold text-sky-300">বইকে জিজ্ঞাসা • Grounded Book Q&amp;A</span>
+          <button id="askBookClearBtn" type="button" class="text-[11px] text-zinc-500 hover:text-zinc-200 px-1.5 py-0.5 rounded hover:bg-white/[0.05]">Clear</button>
+        </div>
+        <div id="askBookSuggestions" class="flex flex-wrap gap-1.5">
+          <button type="button" data-ask-chip="এই পৃষ্ঠার মূল বক্তব্য ও সাহিত্যিক তাৎপর্য কী?" class="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-bn text-zinc-300">মূল বক্তব্য কী?</button>
+          <button type="button" data-ask-chip="Explain the key themes and arguments on this page." class="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] text-zinc-300">Key themes</button>
+          <button type="button" data-ask-chip="এই অংশে কোন কোন চরিত্র বা ধারণা গুরুত্বপূর্ণ?" class="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-bn text-zinc-300">গুরুত্বপূর্ণ চরিত্র/ধারণা</button>
+        </div>
+        <div id="askBookThread" class="flex-1 overflow-y-auto space-y-2.5 min-h-[180px] pr-0.5"></div>
+        <form id="askBookForm" class="flex items-center gap-1.5 pt-1 border-t border-white/10">
+          <input id="askBookInput" type="text" placeholder="Ask anything about this book..." class="flex-1 bg-[#0B0F14] border border-white/10 focus:border-[#10B981] rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none select-text" />
+          <button id="askBookSubmitBtn" type="submit" class="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">Ask</button>
+        </form>
+      </div>
+
+      <!-- TAB 7 (V13 STUDIO): গল্প ও চরিত্র (SPOILER-FREE RECAP & CHARACTER MAP) -->
+      <div id="tabPanelRecap" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div class="p-3.5 rounded-2xl bg-white/[0.025] border border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="font-bn text-xs font-semibold text-rose-300">গল্প ও চরিত্র • Story Recap</span>
+            <span id="recapGuardBadge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">🔒 Spoiler-Free • Pages 1–1 only</span>
+          </div>
+          <button id="generateRecapBtn" type="button" class="w-full py-2 px-3 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">Generate Spoiler-Free Recap &amp; Character Map</button>
+        </div>
+        <div id="recapOutputContainer" class="flex-1 overflow-y-auto space-y-3"></div>
+      </div>
+
+      <!-- TAB 8 (V13 STUDIO): কুইজ (AI QUIZ & EXAM PREP) -->
+      <div id="tabPanelQuiz" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div class="p-3.5 rounded-2xl bg-white/[0.025] border border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bn text-xs font-semibold text-emerald-300">ইন্টারঅ্যাক্টিভ কুইজ ও পরীক্ষা প্রস্তুতি</span>
+            <button id="resetQuizBtn" type="button" class="hidden px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-[10px] font-semibold">Reset Quiz</button>
+          </div>
+          <div id="quizFocusBar" class="flex items-center gap-1 bg-[#0B0F14] p-0.5 rounded-xl border border-white/10">
+            <button type="button" data-quiz-focus="comprehension" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-500/35">Comprehension</button>
+            <button type="button" data-quiz-focus="exam" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-zinc-200">Exam (BCS/IELTS)</button>
+            <button type="button" data-quiz-focus="vocabulary" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-zinc-200">Vocabulary</button>
+          </div>
+          <button id="generateQuizBtn" type="button" class="w-full py-2 px-3 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">Generate Quiz from Current Page</button>
+          <div id="quizScoreBanner" class="hidden px-3 py-2 rounded-xl bg-[#0B0F14] border border-emerald-500/30"></div>
+        </div>
+        <div id="quizArenaContainer" class="flex-1 overflow-y-auto space-y-3">
+          <div class="p-5 rounded-2xl bg-white/[0.02] border border-white/10 text-center text-xs text-zinc-400">
+            Choose a focus mode above and click <strong class="text-zinc-200">Generate Quiz</strong> for interactive MCQs &amp; Short Q&amp;A.
+          </div>
+        </div>
+      </div>
     </aside>
   </div>
 
@@ -855,6 +973,7 @@
       <div class="flex items-center gap-1 shrink-0">
         <button id="ttSpeakBtn" type="button" title="Listen English" class="p-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
         <button id="ttCopyBtn" type="button" title="Copy Translation" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+        <button id="ttQuoteCardBtn" type="button" title="Create Bilingual Quote Card" class="p-1.5 rounded-lg hover:bg-zinc-800 text-emerald-300"><i data-lucide="quote" class="w-3.5 h-3.5"></i></button>
         <button id="ttSaveBtn" type="button" aria-pressed="false" title="Save to Wordbook" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-amber-300 transition"><i data-lucide="bookmark" class="w-3.5 h-3.5"></i></button>
         <button id="ttCloseBtn" type="button" title="Close" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
       </div>

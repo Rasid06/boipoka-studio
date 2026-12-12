@@ -23,6 +23,7 @@ import { perfMonitor } from '../utils/performance.js';
 import { chunkTextBySentences } from './chunkManager.js';
 import { buildTranslationContext } from './contextBuilder.js';
 import { buildPageAiCacheKey, buildTranslationCacheKey, translationCache } from './translationCache.js';
+import { isValidLookupCandidate, upsertLookupHistory } from './lookupHistory.js';
 import {
   buildProfileInstructions,
   fetchEnglishDictionaryMeta,
@@ -124,6 +125,7 @@ export class TranslationManager {
 
     const isWord = isSingleWordSelection(cleaned);
     const lookupText = isWord ? normalizeWordToken(cleaned) : cleaned;
+    if (!isValidLookupCandidate(lookupText)) return null;
     const contextSentence = sanitizeExtractedText(String(options.contextSentence || '')).slice(0, 280);
     const lookupId = `lkp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const forceMode = options.forceMode || state.translationMode;
@@ -424,18 +426,9 @@ export class TranslationManager {
       if (!result.id) result.id = lookupId;
       await translationCache.setTranslation(cacheKey, result);
       state.currentLookup = result;
-      state.history = [
-        result,
-        ...state.history.filter(
-          (item) =>
-            !(
-              item.id === result.id ||
-              (item.english.toLowerCase() === result.english.toLowerCase() &&
-                item.sourceLanguage === result.sourceLanguage &&
-                item.targetLanguage === result.targetLanguage)
-            )
-        )
-      ].slice(0, 25);
+      state.history = upsertLookupHistory(state.history, result, {
+        enabled: state.enableLookupHistory !== false
+      });
       database.saveHistory(state.history).catch(() => {});
 
       eventBus.emit('lookup:result', { result, showTooltip: Boolean(rect) });

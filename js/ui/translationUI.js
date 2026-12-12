@@ -13,6 +13,7 @@ import { pageManager } from '../pdf/pageManager.js';
 import { database } from '../storage/database.js';
 import { settingsManager } from '../storage/settingsManager.js';
 import { translationManager } from '../translation/translationManager.js';
+import { splitTranslationSentences } from './splitViewUI.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
 import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
 
@@ -20,6 +21,7 @@ export class TranslationUI {
   init({ onSaveWord, onOpenSettings, onSwitchTab, onRefreshIcons }) {
     this.callbacks = { onSaveWord, onOpenSettings, onSwitchTab, onRefreshIcons };
     this.errorCallbacks = {};
+    this.expandedHistoryIds = new Set();
 
     this.els = {
       // Manual Search & Lookup Tab
@@ -38,6 +40,7 @@ export class TranslationUI {
       sbSpeakBtn: document.getElementById('sbSpeakBtn'),
       sbSpeakBnBtn: document.getElementById('sbSpeakBnBtn'),
       sbCopyBtn: document.getElementById('sbCopyBtn'),
+      sbQuoteCardBtn: document.getElementById('sbQuoteCardBtn'),
       sbSaveBtn: document.getElementById('sbSaveBtn'),
       sbBanglaLabel: document.getElementById('sbBanglaLabel'),
       sbQcBadge: document.getElementById('sbQcBadge'),
@@ -61,6 +64,7 @@ export class TranslationUI {
       miniSpeakBtn: document.getElementById('miniSpeakBtn'),
       miniCopyBtn: document.getElementById('miniCopyBtn'),
       miniSaveBtn: document.getElementById('miniSaveBtn'),
+      miniQuoteBtn: document.getElementById('miniQuoteBtn'),
       miniCloseBtn: document.getElementById('miniCloseBtn'),
 
       // Floating Tooltip
@@ -72,6 +76,7 @@ export class TranslationUI {
       ttSpeakBnBtn: document.getElementById('ttSpeakBnBtn'),
       ttQcBadge: document.getElementById('ttQcBadge'),
       ttCopyBtn: document.getElementById('ttCopyBtn'),
+      ttQuoteCardBtn: document.getElementById('ttQuoteCardBtn'),
       ttSaveBtn: document.getElementById('ttSaveBtn'),
       ttCloseBtn: document.getElementById('ttCloseBtn'),
       ttLoadingBox: document.getElementById('ttLoadingBox'),
@@ -92,6 +97,10 @@ export class TranslationUI {
       pageAiTargetPageInput: document.getElementById('pageAiTargetPageInput'),
       bnFontDecBtn: document.getElementById('bnFontDecBtn'),
       bnFontIncBtn: document.getElementById('bnFontIncBtn'),
+      pageAiFontToggleBtn: document.getElementById('pageAiFontToggleBtn'),
+      pageAiLineHeightBtn: document.getElementById('pageAiLineHeightBtn'),
+      pageAiQuoteCardBtn: document.getElementById('pageAiQuoteCardBtn'),
+      pageAiToneBar: document.getElementById('pageAiToneBar'),
       copyPageAiBtn: document.getElementById('copyPageAiBtn'),
       summaryDepthBar: document.getElementById('summaryDepthBar'),
       summaryDepthConciseBtn: document.getElementById('summaryDepthConciseBtn'),
@@ -144,20 +153,71 @@ export class TranslationUI {
         eventBus.emit('toast', 'Copied translation');
       }
     });
+    const emitLookupQuoteCard = () => {
+      const cur = stateManager.getState().currentLookup;
+      if (!cur?.english && !cur?.bangla) {
+        eventBus.emit('toast', 'Select or translate a phrase first to create a Quote Card');
+        return;
+      }
+      const state = stateManager.getState();
+      eventBus.emit('ui:openQuoteCard', {
+        sourceText: cur.english || '',
+        banglaText: cur.bangla || '',
+        bookTitle: state.pdfName || 'BoiPoka Studio v13',
+        pageNum: state.currentPage || 1
+      });
+    };
+    this.els.sbQuoteCardBtn?.addEventListener('click', emitLookupQuoteCard);
+    this.els.miniQuoteBtn?.addEventListener('click', emitLookupQuoteCard);
+    this.els.ttQuoteCardBtn?.addEventListener('click', emitLookupQuoteCard);
+
     this.els.sbSaveBtn?.addEventListener('click', () => {
       const cur = stateManager.getState().currentLookup;
       if (cur) this.callbacks.onSaveWord?.(cur);
     });
     this.els.clearHistoryBtn?.addEventListener('click', () => {
       stateManager.getState().history = [];
+      this.expandedHistoryIds.clear();
       database.saveHistory([]).catch(() => {});
       this.renderRecentHistory();
+      eventBus.emit('history:updated', []);
     });
     this.els.recentHistoryList?.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('[data-history-action]');
+      if (actionBtn) {
+        e.stopPropagation();
+        const idx = parseInt(actionBtn.dataset.historyIdx, 10);
+        const state = stateManager.getState();
+        const item = state.history[idx];
+        if (!item) return;
+        const act = actionBtn.dataset.historyAction;
+        if (act === 'save') {
+          this.callbacks.onSaveWord?.(item);
+          this.renderRecentHistory();
+        } else if (act === 'delete') {
+          state.history = state.history.filter((_, i) => i !== idx);
+          database.saveHistory(state.history).catch(() => {});
+          this.renderRecentHistory();
+          eventBus.emit('history:updated', state.history);
+        } else if (act === 'expand') {
+          const key = item.id || `${idx}:${item.english}`;
+          if (this.expandedHistoryIds.has(key)) this.expandedHistoryIds.delete(key);
+          else this.expandedHistoryIds.add(key);
+          this.renderRecentHistory();
+        }
+        return;
+      }
+
       const btn = e.target.closest('.history-item-btn');
       if (!btn) return;
-      const item = stateManager.getState().history[parseInt(btn.dataset.historyIdx, 10)];
+      const idx = parseInt(btn.dataset.historyIdx, 10);
+      const item = stateManager.getState().history[idx];
       if (item) {
+        const key = item.id || `${idx}:${item.english}`;
+        if (String(item.english || '').length > 75 || String(item.bangla || '').length > 75) {
+          if (this.expandedHistoryIds.has(key)) this.expandedHistoryIds.delete(key);
+          else this.expandedHistoryIds.add(key);
+        }
         stateManager.getState().currentLookup = item;
         this.renderLookupResult(item, false);
       }
@@ -290,7 +350,7 @@ export class TranslationUI {
     );
     this.els.pageAiTargetPageInput?.addEventListener('change', () => {
       const state = stateManager.getState();
-      if (!state.pdfDoc) return;
+      if (!state.pdfDoc && state.activeFormat !== 'EPUB') return;
       const target = Math.max(1, Math.min(state.totalPages, parseInt(this.els.pageAiTargetPageInput.value, 10) || state.currentPage));
       this.els.pageAiTargetPageInput.value = target;
       translationManager.runPageAi(state.pageAiActiveAction, target);
@@ -302,12 +362,65 @@ export class TranslationUI {
     this.els.summaryDepthConciseBtn?.addEventListener('click', () => {
       this.setSummaryDepth('concise');
       const state = stateManager.getState();
-      if (state.pdfDoc && state.pageAiActiveAction === 'summary') translationManager.runPageAi('summary');
+      if ((state.pdfDoc || state.activeFormat === 'EPUB') && state.pageAiActiveAction === 'summary') translationManager.runPageAi('summary');
     });
     this.els.summaryDepthDetailedBtn?.addEventListener('click', () => {
       this.setSummaryDepth('detailed');
       const state = stateManager.getState();
-      if (state.pdfDoc && state.pageAiActiveAction === 'summary') translationManager.runPageAi('summary');
+      if ((state.pdfDoc || state.activeFormat === 'EPUB') && state.pageAiActiveAction === 'summary') translationManager.runPageAi('summary');
+    });
+    this.els.pageAiToneBar?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pageai-tone]');
+      if (!btn) return;
+      const tone = btn.dataset.pageaiTone || 'literary';
+      const state = stateManager.getState();
+      state.literaryStyle = tone;
+      state.translationProfile = tone === 'academic' ? 'high_accuracy' : tone === 'accessible' ? 'standard' : 'literary';
+      settingsManager.save(state);
+      this.els.pageAiToneBar.querySelectorAll('[data-pageai-tone]').forEach((b) => {
+        const active = b.dataset.pageaiTone === tone;
+        b.className = active
+          ? 'px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+          : 'px-2 py-0.5 rounded-md text-[10px] font-medium text-zinc-400 hover:text-zinc-200 border border-transparent';
+      });
+      if ((state.pdfDoc || state.activeFormat === 'EPUB') && state.lastPageAiRenderedPage) {
+        translationManager.runPageAi(state.pageAiActiveAction, state.currentPage, { skipCache: true });
+      }
+    });
+    this.els.pageAiFontToggleBtn?.addEventListener('click', () => {
+      const state = stateManager.getState();
+      state.bnFontFamily = state.bnFontFamily === 'sans' ? 'serif' : 'sans';
+      settingsManager.save(state);
+      if (this.els.pageAiFontToggleBtn) {
+        this.els.pageAiFontToggleBtn.textContent = state.bnFontFamily === 'sans' ? 'Sans' : 'Serif';
+      }
+      this._applyLivePageAiTypography();
+    });
+    this.els.pageAiLineHeightBtn?.addEventListener('click', () => {
+      const state = stateManager.getState();
+      const steps = [1.55, 1.75, 1.95];
+      const cur = Number(state.bnLineHeight) || 1.85;
+      const nextIdx = (steps.findIndex((s) => Math.abs(s - cur) < 0.08) + 1) % steps.length;
+      state.bnLineHeight = steps[nextIdx];
+      settingsManager.save(state);
+      if (this.els.pageAiLineHeightBtn) {
+        this.els.pageAiLineHeightBtn.textContent = String(state.bnLineHeight);
+      }
+      this._applyLivePageAiTypography();
+    });
+    this.els.pageAiQuoteCardBtn?.addEventListener('click', () => {
+      const state = stateManager.getState();
+      const bn = (state.lastPageAiPlainText || '').split(/(?<=[।!?.])\s+/)[0] || state.lastPageAiPlainText.slice(0, 260);
+      if (!bn) {
+        eventBus.emit('toast', 'Run Page Translation first to create a Page Quote Card');
+        return;
+      }
+      eventBus.emit('ui:openQuoteCard', {
+        sourceText: `Page ${state.lastPageAiRenderedPage || state.currentPage} • ${state.pdfName || 'BoiPoka Studio'}`,
+        banglaText: bn.slice(0, 280),
+        bookTitle: state.pdfName || 'BoiPoka Studio v13',
+        pageNum: state.lastPageAiRenderedPage || state.currentPage || 1
+      });
     });
     document.querySelectorAll('.page-ai-action-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -450,6 +563,18 @@ export class TranslationUI {
     eventBus.on('pageAi:result', (p) => this.renderPageAiResult(p));
     eventBus.on('pageAi:error', (p) => this.renderPageAiError(p));
     eventBus.on('page:changed', () => this.syncPageAiHeader());
+    eventBus.on('audiobook:sentenceActive', ({ pageNum, sentenceIndex }) => {
+      const state = stateManager.getState();
+      if (pageNum !== state.lastPageAiRenderedPage) return;
+      this.els.pageAiOutputContainer?.querySelectorAll('[data-pageai-sent-idx]').forEach((el) => {
+        const match = parseInt(el.dataset.pageaiSentIdx, 10) === sentenceIndex;
+        el.classList.toggle('bg-emerald-500/25', match);
+        el.classList.toggle('text-emerald-100', match);
+        el.classList.toggle('rounded', match);
+        el.classList.toggle('px-0.5', match);
+        if (match) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
   }
 
   _isDesktopSplitView() {
@@ -888,28 +1013,45 @@ export class TranslationUI {
   }
 
   renderRecentHistory() {
-    const history = stateManager.getState().history;
+    const state = stateManager.getState();
+    const history = state.history || [];
     if (!this.els.recentHistoryList) return;
     if (history.length === 0) {
-      this.els.recentHistoryList.innerHTML = '<p class="text-xs text-zinc-600 italic py-3 text-center">Words you highlight in the PDF will appear here.</p>';
+      this.els.recentHistoryList.innerHTML = '<p class="text-xs text-zinc-600 italic py-3 text-center">Words you highlight in the book will appear here.</p>';
       return;
     }
+    const savedWords = state.savedWords || [];
+
     this.els.recentHistoryList.innerHTML = history
       .map((item, idx) => {
         const pairLabel = `${item.sourceLanguage || '?'} → ${item.targetLanguage || 'bn'}`;
         const srcDir = getTextDirection(item.sourceLanguage);
         const tgtDir = item.direction || getTextDirection(item.targetLanguage);
+        const key = item.id || `${idx}:${item.english}`;
+        const expanded = this.expandedHistoryIds.has(key);
+        const clampCls = expanded ? '' : 'line-clamp-2';
+        const isSaved = savedWords.some(
+          (w) =>
+            String(w.english || '').trim().toLowerCase() === String(item.english || '').trim().toLowerCase() &&
+            canonicalizeLanguageTag(w.targetLanguage || 'bn') === canonicalizeLanguageTag(item.targetLanguage || 'bn')
+        );
+
         return `
-        <button data-history-idx="${idx}" class="history-item-btn w-full text-start p-2.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-800/80 border border-zinc-800/70 flex items-center justify-between gap-2 transition">
+        <div data-history-idx="${idx}" class="history-item-btn group relative w-full text-start p-2.5 rounded-xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] flex items-start justify-between gap-2 transition cursor-pointer">
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1.5">
-              <div dir="${srcDir}" class="text-xs font-semibold text-zinc-200 truncate">${escapeHtml(item.english)}</div>
-              <span class="px-1.5 py-0.5 rounded bg-zinc-900 text-[9px] font-mono text-zinc-400 shrink-0">${escapeHtml(pairLabel)}</span>
+              <div dir="${srcDir}" class="text-xs font-semibold text-zinc-100 break-words ${clampCls}">${escapeHtml(item.english)}</div>
+              <span class="px-1.5 py-0.5 rounded bg-[#0B0F14] border border-white/10 text-[9px] font-mono text-zinc-400 shrink-0">${escapeHtml(pairLabel)}</span>
             </div>
-            <div dir="${tgtDir}" class="font-bn text-xs text-emerald-300/90 truncate mt-0.5">${escapeHtml(item.bangla)}</div>
+            <div dir="${tgtDir}" class="font-bn text-xs text-emerald-300/95 break-words ${clampCls} mt-0.5 leading-relaxed">${escapeHtml(item.bangla)}</div>
           </div>
-          <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i>
-        </button>
+          <div class="flex items-center gap-0.5 shrink-0 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
+            <button type="button" data-history-action="save" data-history-idx="${idx}" title="${isSaved ? 'Saved in Wordbook' : 'Save to Wordbook'}" class="p-1 rounded-md hover:bg-white/[0.1] ${isSaved ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-300'} transition">
+              <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" data-history-action="delete" data-history-idx="${idx}" title="Remove from Recent Lookups" class="px-1.5 py-0.5 rounded-md hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 text-xs font-semibold transition">×</button>
+          </div>
+        </div>
       `;
       })
       .join('');
@@ -1022,7 +1164,23 @@ export class TranslationUI {
 
     if (action === 'translate') {
       const paragraphs = data?.paragraphs || [];
+      state.lastPageAiRenderedPage = pageNum;
       state.lastPageAiPlainText = [data?.title || '', ...paragraphs].filter(Boolean).join('\n\n');
+      let globalSentIdx = 0;
+      const paraHtml = paragraphs
+        .map((p) => {
+          const sents = splitTranslationSentences(p);
+          return `<p>${sents
+            .map((s) => `<span data-pageai-sent-idx="${globalSentIdx++}" class="transition">${escapeHtml(s)}</span>`)
+            .join(' ')}</p>`;
+        })
+        .join('');
+      const resolvedFont =
+        state.bnFontFamily === 'sans'
+          ? "'Noto Sans Bengali', 'Hind Siliguri', sans-serif"
+          : tgtFont;
+      const lineHeight = Number(state.bnLineHeight) || 1.85;
+
       this.els.pageAiOutputContainer.innerHTML = `
         <div class="bg-gradient-to-b from-zinc-950 to-zinc-900/80 border border-emerald-500/25 rounded-2xl p-4 space-y-3">
           <div class="pb-2 border-b border-zinc-800/80 space-y-1.5">
@@ -1031,9 +1189,9 @@ export class TranslationUI {
           </div>
           ${data?.sameLanguageNotice ? '<p class="text-[11px] text-amber-300">Source matches target language; showing original text.</p>' : ''}
           ${data?.chunkCount > 1 ? `<p class="text-[11px] text-sky-300">Long page translated cleanly across ${data.chunkCount} sentence chunks.</p>` : ''}
-          ${data?.title ? `<h4 dir="${tgtDir}" style="font-family: ${escapeHtml(tgtFont)}" class="text-base font-bold text-white">${escapeHtml(data.title)}</h4>` : ''}
-          <div dir="${tgtDir}" style="--bn-font-size: ${state.bnFontSize}px; font-family: ${escapeHtml(tgtFont)}" class="bn-book-prose logical-prose text-zinc-100">
-            ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
+          ${data?.title ? `<h4 dir="${tgtDir}" style="font-family: ${escapeHtml(resolvedFont)}" class="text-base font-bold text-white">${escapeHtml(data.title)}</h4>` : ''}
+          <div dir="${tgtDir}" style="--bn-font-size: ${state.bnFontSize}px; line-height: ${lineHeight}; font-family: ${escapeHtml(resolvedFont)}" class="bn-book-prose logical-prose text-zinc-100">
+            ${paraHtml}
           </div>
         </div>
       `;
@@ -1112,8 +1270,20 @@ export class TranslationUI {
     const state = stateManager.getState();
     state.bnFontSize = Math.max(13, Math.min(24, state.bnFontSize + delta));
     settingsManager.save(state);
+    this._applyLivePageAiTypography();
+  }
+
+  _applyLivePageAiTypography() {
+    const state = stateManager.getState();
+    const fam =
+      state.bnFontFamily === 'sans'
+        ? "'Noto Sans Bengali', 'Hind Siliguri', sans-serif"
+        : "'Noto Serif Bengali', 'Hind Siliguri', serif";
+    const lh = Number(state.bnLineHeight) || 1.85;
     this.els.pageAiOutputContainer?.querySelectorAll('.bn-book-prose').forEach((el) => {
       el.style.setProperty('--bn-font-size', `${state.bnFontSize}px`);
+      el.style.lineHeight = String(lh);
+      el.style.fontFamily = fam;
     });
   }
 }

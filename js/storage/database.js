@@ -46,7 +46,7 @@ export const database = {
   },
 
   async saveHistory(history = []) {
-    const clean = Array.isArray(history) ? history.slice(0, 25) : [];
+    const clean = Array.isArray(history) ? history.slice(0, 20) : [];
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('boipoka_v10_history', JSON.stringify(clean));

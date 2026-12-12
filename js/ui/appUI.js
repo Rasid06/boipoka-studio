@@ -133,9 +133,13 @@ import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
 import { languageUI } from './languageUI.js';
 import { libraryUI } from './libraryUI.js';
+import { askBookUI } from './askBookUI.js';
+import { exportUI } from './exportUI.js';
 import { qualityUI } from './qualityUI.js';
+import { quizUI } from './quizUI.js';
 import { readerUI } from './readerUI.js';
 import { readerToolsUI } from './readerToolsUI.js';
+import { recapUI } from './recapUI.js';
 import { settingsUI } from './settingsUI.js';
 import { splitViewUI } from './splitViewUI.js';
 import { translationUI } from './translationUI.js';
@@ -190,8 +194,16 @@ export class AppUI {
       tabPanelLookup: document.getElementById('tabPanelLookup'),
       tabPanelPageAi: document.getElementById('tabPanelPageAi'),
       tabPanelQuality: document.getElementById('tabPanelQuality'),
+      tabPanelBookmarks: document.getElementById('tabPanelBookmarks'),
+      tabPanelExport: document.getElementById('tabPanelExport'),
+      tabPanelAskBook: document.getElementById('tabPanelAskBook'),
+      tabPanelRecap: document.getElementById('tabPanelRecap'),
+      tabPanelQuiz: document.getElementById('tabPanelQuiz'),
       tabPanelSaved: document.getElementById('tabPanelSaved'),
       tabPanelFlashcards: document.getElementById('tabPanelFlashcards'),
+      tabBookmarksCount: document.getElementById('tabBookmarksCount'),
+      studioToggleBookmarkBtn: document.getElementById('studioToggleBookmarkBtn'),
+      studioBookmarksList: document.getElementById('studioBookmarksList'),
 
       // Flashcards
       fcDeckBadge: document.getElementById('fcDeckBadge'),
@@ -252,6 +264,10 @@ export class AppUI {
       }
     });
     readerToolsUI.init();
+    exportUI.init();
+    askBookUI.init();
+    recapUI.init();
+    quizUI.init();
     libraryUI.init({
       onSaveWord: (entry) => this.saveWordToWordbook(entry),
       onOpenVoiceStudio: () => {
@@ -593,6 +609,27 @@ export class AppUI {
       btn.addEventListener('click', () => this.switchSidebarTab(btn.dataset.tab));
     });
 
+    // Studio Tab 4 (Bookmarks) bindings
+    this.els.studioToggleBookmarkBtn?.addEventListener('click', () => {
+      readerToolsUI.toggleCurrentPageBookmark();
+    });
+    this.els.studioBookmarksList?.addEventListener('click', (e) => {
+      const jump = e.target.closest('[data-studio-bm-jump]');
+      if (jump) {
+        pageManager.scrollToPage(parseInt(jump.dataset.studioBmJump, 10) || 1);
+        return;
+      }
+      const del = e.target.closest('[data-studio-bm-del]');
+      if (del) {
+        readerToolsUI.removeBookmarkById(del.dataset.studioBmDel);
+      }
+    });
+    const syncStudioBookmarks = () => this.renderStudioBookmarksTab();
+    eventBus.on('bookmarks:updated', syncStudioBookmarks);
+    eventBus.on('pdf:loaded', syncStudioBookmarks);
+    eventBus.on('epub:loaded', syncStudioBookmarks);
+    eventBus.on('page:changed', syncStudioBookmarks);
+
     // Wordbook
     this.els.savedSearchInput?.addEventListener('input', (e) => {
       const val = e.target.value;
@@ -748,21 +785,65 @@ export class AppUI {
     this.els.studioFabBtn.classList.toggle('flex', showFab);
   }
 
+  renderStudioBookmarksTab() {
+    const state = stateManager.getState();
+    const list = [...(state.bookmarks || [])].sort((a, b) => (a.pageNum || 1) - (b.pageNum || 1));
+    if (this.els.tabBookmarksCount) {
+      this.els.tabBookmarksCount.textContent = String(list.length);
+    }
+    const isCurBookmarked = list.some((b) => Number(b.pageNum) === Number(state.currentPage));
+    if (this.els.studioToggleBookmarkBtn) {
+      this.els.studioToggleBookmarkBtn.textContent = isCurBookmarked
+        ? `★ Remove Bookmark (Page ${state.currentPage})`
+        : `+ Bookmark Current Page (${state.currentPage})`;
+    }
+    if (!this.els.studioBookmarksList) return;
+    if (list.length === 0) {
+      this.els.studioBookmarksList.innerHTML = `<p class="text-xs text-zinc-500 py-8 text-center">No bookmarks saved for this book yet.</p>`;
+      return;
+    }
+    const unit = state.activeFormat === 'EPUB' ? 'Chapter' : 'Page';
+    this.els.studioBookmarksList.innerHTML = list
+      .map(
+        (b) => `
+          <div class="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-start justify-between gap-2">
+            <button type="button" data-studio-bm-jump="${b.pageNum}" class="flex-1 text-left min-w-0">
+              <div class="text-xs font-semibold text-amber-300">${unit} ${b.pageNum}</div>
+              <p class="text-[11px] text-zinc-400 line-clamp-2 mt-0.5">${escapeHtml(b.label || '')}</p>
+            </button>
+            <button type="button" data-studio-bm-del="${escapeHtml(b.id)}" title="Delete bookmark" class="px-2 py-1 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 text-xs">×</button>
+          </div>
+        `
+      )
+      .join('');
+  }
+
   switchSidebarTab(tabName) {
     stateManager.getState().ui.activeTab = tabName;
     document.querySelectorAll('.sidebar-tab').forEach((btn) => {
       const active = btn.dataset.tab === tabName;
       btn.className = active
-        ? 'sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-white/[0.08] text-white transition flex items-center justify-center gap-1 whitespace-nowrap'
-        : 'sidebar-tab py-1.5 px-1 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap';
+        ? 'sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-white/[0.08] text-white transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0'
+        : 'sidebar-tab py-1.5 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] transition flex items-center justify-center gap-1 whitespace-nowrap shrink-0';
+      if (active) {
+        btn.scrollIntoView?.({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      }
     });
 
     this.els.tabPanelLookup?.classList.toggle('hidden', tabName !== 'lookup');
     this.els.tabPanelPageAi?.classList.toggle('hidden', tabName !== 'pageai');
     this.els.tabPanelQuality?.classList.toggle('hidden', tabName !== 'quality');
+    this.els.tabPanelBookmarks?.classList.toggle('hidden', tabName !== 'bookmarks');
+    this.els.tabPanelExport?.classList.toggle('hidden', tabName !== 'export');
+    this.els.tabPanelAskBook?.classList.toggle('hidden', tabName !== 'askbook');
+    this.els.tabPanelRecap?.classList.toggle('hidden', tabName !== 'recap');
+    this.els.tabPanelQuiz?.classList.toggle('hidden', tabName !== 'quiz');
     this.els.tabPanelSaved?.classList.toggle('hidden', tabName !== 'saved');
     this.els.tabPanelFlashcards?.classList.toggle('hidden', tabName !== 'flashcards');
     if (tabName === 'flashcards') this.renderFlashcards();
+    if (tabName === 'bookmarks') this.renderStudioBookmarksTab();
+    if (tabName === 'export') exportUI.refreshStats();
+    if (tabName === 'recap') recapUI.syncGuardBadge();
   }
 
   _bindSystemThemeMedia() {

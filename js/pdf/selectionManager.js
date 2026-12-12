@@ -5,6 +5,7 @@
 
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
+import { SELECTION_DEBOUNCE_MS } from '../translation/lookupHistory.js';
 import { normalizeWordToken } from '../utils/helpers.js';
 import { sanitizeExtractedText } from './textExtractor.js';
 
@@ -821,7 +822,7 @@ export class SelectionManager {
     const state = stateManager.getState();
     if (!state.pdfDoc || !this.containerEl) return;
 
-    const delay = fromSelectionChange ? 420 : 35;
+    const delay = fromSelectionChange ? SELECTION_DEBOUNCE_MS : 35;
     clearTimeout(this.selectionDebounceTimer);
 
     this.selectionDebounceTimer = setTimeout(() => {
