@@ -328,6 +328,14 @@ class AudioPlayer {
     return banglaNeuralPlayer.play(text, options, fallbackHandler);
   }
 
+  speakBanglaChunks(chunks = [], options = {}) {
+    const valid = (Array.isArray(chunks) ? chunks : []).filter(Boolean);
+    if (valid.length === 0) return false;
+    const fallbackHandler = (remainingChunks, startIdx, opts) =>
+      this._speakBanglaSpeechSynthesisFallback(remainingChunks, startIdx, opts);
+    return banglaNeuralPlayer.playChunks(valid, options, fallbackHandler);
+  }
+
   _speakBanglaSpeechSynthesisFallback(chunks = [], startIdx = 0, options = {}) {
     if (!chunks.length || typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
       this.stop();
@@ -363,12 +371,20 @@ class AudioPlayer {
       }
 
       state.audioState.currentChunk = idx + 1;
+      state.audioState.totalChunks = chunks.length;
       eventBus.emit('audio:stateChanged', state.audioState);
+      eventBus.emit('audio:chunkStarted', {
+        chunkIndex: idx,
+        totalChunks: chunks.length,
+        activeId: options.id || 'generic-bn'
+      });
 
       const utter = new SpeechSynthesisUtterance(chunks[idx]);
       if (selectedVoice) utter.voice = selectedVoice;
       utter.lang = selectedVoice?.lang || 'bn-BD';
       utter.rate = Math.max(0.5, Math.min(2.0, rate));
+      utter.pitch = Math.max(0.5, Math.min(1.6, Number(state.bnPitch) || 1.0));
+      utter.volume = Math.max(0.1, Math.min(1.0, Number(state.bnVolume) || 1.0));
 
       utter.onend = () => {
         if (sessionId === this._internal.sessionId) playNativeChunk(idx + 1);

@@ -467,6 +467,8 @@ export class TranslationUI {
         audioPlayer.skipPrev();
       } else if (act === 'skip-next-audio') {
         audioPlayer.skipNext();
+      } else if (act === 'open-hands-free') {
+        eventBus.emit('ui:openHandsFree');
       } else if (act === 'audio-speed') {
         const sp = Number(uiBtn.dataset.audioSpeed) || 0.94;
         state.bnSpeed = sp;
@@ -1127,6 +1129,7 @@ export class TranslationUI {
             <span class="bn-audio-spinner hidden w-3 h-3 border-2 border-emerald-300 border-t-transparent rounded-full animate-spin shrink-0"></span>
             <span class="bn-audio-label">▶ Listen</span>
           </button>
+          <button type="button" data-page-ui-action="open-hands-free" title="Open Full-Screen AMOLED Hands-Free Audiobook Mode" class="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[10px] font-semibold text-zinc-200">Hands-Free</button>
           <div data-audio-transport="${audioId}" class="hidden inline-flex items-center gap-1 bg-[#141517] border border-emerald-500/35 rounded-lg px-1.5 py-0.5">
             <button data-page-ui-action="skip-prev-audio" title="Previous Sentence" class="px-1 py-0.5 rounded hover:bg-white/[0.08] text-zinc-300 text-xs">‹</button>
             <button data-page-ui-action="pause-page-audio" data-audio-pause-btn="${audioId}" title="Pause / Resume" class="px-1.5 py-0.5 rounded hover:bg-white/[0.08] text-emerald-300 text-[10px] font-semibold">⏸ Pause</button>

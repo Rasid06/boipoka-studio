@@ -195,6 +195,10 @@
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="quickStartAudiobookBtn" type="button" title="Stream Instant Bangla Audiobook for Current Page" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-semibold transition whitespace-nowrap">
+            <i data-lucide="volume-2" class="w-3.5 h-3.5 text-emerald-300 shrink-0"></i>
+            <span>Audiobook</span>
+          </button>
           <button id="toggleAutoScrollBtn" type="button" title="Hands-Free Smooth Auto-Scroll" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-zinc-300 text-[11px] font-medium transition whitespace-nowrap">
             <i data-lucide="play" class="w-3 h-3 text-emerald-400 shrink-0"></i>
             <span>Auto-Scroll</span>
@@ -439,6 +443,22 @@
         <i data-lucide="minimize-2" class="w-3.5 h-3.5 text-emerald-400"></i>
         <span>Exit Zen (Esc)</span>
       </button>
+
+      <!-- READ-ALONG STREAMING AUDIOBOOK MINI PLAYER STRIP -->
+      <div id="audiobookMiniStrip" class="hidden absolute bottom-[64px] left-1/2 -translate-x-1/2 z-30 w-[min(640px,calc(100vw-20px))] bg-[#11161D]/95 backdrop-blur-md border border-emerald-500/35 rounded-2xl px-3 py-2 shadow-2xl items-center justify-between gap-2.5 select-none">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span id="abMiniChunkBadge" class="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/35 font-mono text-[10px] font-semibold text-emerald-300 shrink-0">1/1</span>
+          <p id="abMiniSentenceText" class="font-bn-book text-xs sm:text-[13px] text-emerald-100 truncate">প্রস্তুত...</p>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="abMiniPrevBtn" type="button" title="Previous Sentence" class="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 text-xs">‹</button>
+          <button id="abMiniPlayPauseBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold">⏸ Pause</button>
+          <button id="abMiniNextBtn" type="button" title="Next Sentence" class="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 text-xs">›</button>
+          <button id="abMiniSleepBtn" type="button" title="Cycle Sleep Timer (Off / 10m / 20m / 30m / End of Page)" class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[10px] font-mono text-amber-200">Sleep: Off</button>
+          <button id="openHandsFreeBtn" type="button" title="Open Full-Screen #000000 AMOLED Hands-Free Overlay" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold">Hands-Free</button>
+          <button id="abMiniStopBtn" type="button" title="Stop Audiobook" class="px-2 py-1 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 text-xs">×</button>
+        </div>
+      </div>
 
       <!-- UPGRADED FLOATING CAPSULE BOTTOM PDF TOOLBAR -->
       <div id="pdfSubToolbar" class="hidden absolute bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)] w-max glass-pill-toolbar rounded-full px-1.5 sm:px-3 py-1 sm:py-1.5 flex-nowrap items-center justify-center gap-0.5 sm:gap-2 select-none">
@@ -1618,6 +1638,42 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- FULL-SCREEN #000000 AMOLED HANDS-FREE / BEDTIME AUDIOBOOK OVERLAY -->
+  <div id="handsFreeOverlay" role="dialog" aria-label="Full-Screen AMOLED Hands-Free Audiobook Mode" class="hidden fixed inset-0 z-[60] bg-[#000000] text-white flex-col justify-between p-5 sm:p-10 select-none">
+    <header class="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono font-semibold text-emerald-300">AMOLED HANDS-FREE</span>
+          <span id="hfPageBadge" class="text-xs font-mono text-zinc-400">Page 1</span>
+        </div>
+        <h3 id="hfBookTitle" class="text-sm sm:text-base font-bold text-zinc-200 truncate mt-1">BoiPoka Studio v13 Audiobook</h3>
+      </div>
+      <button id="closeHandsFreeBtn" type="button" class="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-sm font-semibold text-zinc-200">Minimize ↓</button>
+    </header>
+
+    <main class="flex-1 flex flex-col items-center justify-center text-center max-w-3xl mx-auto px-2 py-6 space-y-4 overflow-y-auto">
+      <p id="hfActiveSentence" class="font-bn-book text-[23px] sm:text-[28px] font-medium text-emerald-200 leading-[1.85] select-text">বাংলা অডিওবুক প্রস্তুত...</p>
+      <span id="hfProgressText" class="text-xs font-mono text-zinc-500">Sentence 1 of 1</span>
+    </main>
+
+    <footer class="max-w-2xl w-full mx-auto space-y-3 pt-4 border-t border-white/10">
+      <!-- Extra-Large >=56px Primary Transport Targets -->
+      <div class="grid grid-cols-3 gap-3">
+        <button id="hfPrevSentenceBtn" type="button" class="min-h-[60px] rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-base font-semibold text-zinc-100 active:scale-[0.98] transition">⏮ Prev</button>
+        <button id="hfPlayPauseBtn" type="button" class="min-h-[64px] rounded-2xl bg-[#10B981] hover:bg-emerald-400 text-zinc-950 text-lg font-bold shadow-[0_0_28px_rgba(16,185,129,0.45)] active:scale-[0.98] transition">⏸ Pause</button>
+        <button id="hfNextSentenceBtn" type="button" class="min-h-[60px] rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-base font-semibold text-zinc-100 active:scale-[0.98] transition">Next ⏭</button>
+      </div>
+
+      <!-- Secondary >=52px Bedtime Controls -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <button id="hfSleepTimerBtn" type="button" class="min-h-[52px] px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs sm:text-sm font-semibold text-amber-200">🌙 Sleep: Off</button>
+        <button id="hfSpeedBtn" type="button" class="min-h-[52px] px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs sm:text-sm font-mono font-semibold text-zinc-200">⚡ 0.94x</button>
+        <button id="hfAutoNextBtn" type="button" class="min-h-[52px] px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs sm:text-sm font-semibold text-zinc-200">⏭ Auto-Next: ON</button>
+        <button id="hfStopAudiobookBtn" type="button" class="min-h-[52px] px-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs sm:text-sm font-semibold text-rose-200">⏹ Stop</button>
+      </div>
+    </footer>
   </div>
 
   <!-- TOAST & MOBILE PILL -->

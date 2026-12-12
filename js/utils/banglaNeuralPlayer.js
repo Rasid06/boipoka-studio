@@ -7,6 +7,7 @@
 
 import { eventBus } from '../core/eventBus.js';
 import { stateManager } from '../core/stateManager.js';
+import { TtsCircuitBreaker, ttsCircuitBreaker } from '../audio/ttsCircuitBreaker.js';
 import { prepareBanglaForTTS } from './banglaTtsPrep.js';
 
 export const NEURAL_BANGLA_VOICES = [
@@ -55,6 +56,7 @@ export class BanglaNeuralPlayer {
       }
     });
     this._createUrlFn = options.createUrlFn || ((blob) => URL.createObjectURL(blob));
+    this._circuitBreaker = options.circuitBreaker || new TtsCircuitBreaker();
 
     this._sessionId = 0;
     this._chunks = [];
@@ -224,8 +226,12 @@ export class BanglaNeuralPlayer {
         if (!res.ok) {
           const err = new Error(`Neural TTS HTTP ${res.status}`);
           err.status = res.status;
+          if (res.status === 404 || res.status === 410 || res.status === 501) {
+            this._circuitBreaker.recordFailure(err);
+          }
           throw err;
         }
+        this._circuitBreaker.recordSuccess();
         const blob = await res.blob();
         if (!blob || blob.size === 0) {
           throw new Error('Neural TTS returned empty blob');
@@ -248,10 +254,15 @@ export class BanglaNeuralPlayer {
   }
 
   _prefetchNext(nextIdx, sessionId) {
-    if (nextIdx >= this._chunks.length || sessionId !== this._sessionId) return;
-    this._fetchChunk(nextIdx, sessionId).catch(() => {
-      // Handled lazily if user advances to nextIdx
-    });
+    if (sessionId !== this._sessionId) return;
+    // 2-Sentence Parallel Audio Lookahead Prefetch for zero dead silence between sentences
+    for (let offset = 0; offset < 2; offset++) {
+      const targetIdx = nextIdx + offset;
+      if (targetIdx >= this._chunks.length) break;
+      this._fetchChunk(targetIdx, sessionId).catch(() => {
+        // Handled lazily if playback advances to targetIdx
+      });
+    }
   }
 
   async _playChunkAt(idx, sessionId) {
@@ -297,6 +308,11 @@ export class BanglaNeuralPlayer {
         isPaused: false,
         currentChunk: idx + 1,
         totalChunks: this._chunks.length
+      });
+      eventBus.emit('audio:chunkStarted', {
+        chunkIndex: idx,
+        totalChunks: this._chunks.length,
+        activeId: this._options.id || 'generic-bn'
       });
 
       if (idx === 0 && typeof this._options.onEngineResolved === 'function') {
@@ -349,22 +365,60 @@ export class BanglaNeuralPlayer {
     return false;
   }
 
-  async play(text, options = {}, fallbackHandler = null) {
-    const chunks = prepareBanglaForTTS(text);
+  appendChunks(extraChunks = []) {
+    const clean = (Array.isArray(extraChunks) ? extraChunks : [])
+      .map((c) => String(c || '').trim())
+      .filter(Boolean);
+    if (!clean.length) return;
+    if (this._fallbackMode && typeof this._appendFallbackChunks === 'function') {
+      this._appendFallbackChunks(clean);
+      return;
+    }
+    this._chunks.push(...clean);
+    this._updateAudioState({ totalChunks: this._chunks.length });
+    this._prefetchNext(this._currentIdx + 1, this._sessionId);
+  }
+
+  async playChunks(rawChunks = [], options = {}, fallbackHandler = null) {
+    const chunks = (Array.isArray(rawChunks) ? rawChunks : [])
+      .map((c) => String(c || '').trim())
+      .filter(Boolean);
     if (chunks.length === 0) {
       eventBus.emit('toast', 'No Bangla text to play');
       return false;
     }
 
     this.stop();
+    const state = stateManager.getState();
+    if (this._circuitBreaker.isOpen() || state.bnVoiceMode === 'browser') {
+      if (typeof fallbackHandler === 'function') {
+        const dynamicChunks = [...chunks];
+        this._fallbackMode = true;
+        this._appendFallbackChunks = (more) => {
+          dynamicChunks.push(...more);
+        };
+        return fallbackHandler(dynamicChunks, 0, options);
+      }
+      return false;
+    }
+
     const sessionId = this._sessionId;
-    this._chunks = chunks;
+    this._chunks = [...chunks];
     this._currentIdx = 0;
     this._options = options;
     this._fallbackHandler = fallbackHandler;
 
     return this._playChunkAt(0, sessionId);
   }
+
+  async play(text, options = {}, fallbackHandler = null) {
+    const chunks = prepareBanglaForTTS(text);
+    if (chunks.length === 0) {
+      eventBus.emit('toast', 'No Bangla text to play');
+      return false;
+    }
+    return this.playChunks(chunks, options, fallbackHandler);
+  }
 }
 
-export const banglaNeuralPlayer = new BanglaNeuralPlayer();
+export const banglaNeuralPlayer = new BanglaNeuralPlayer({ circuitBreaker: ttsCircuitBreaker });

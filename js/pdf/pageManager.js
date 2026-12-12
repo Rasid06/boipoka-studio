@@ -8,6 +8,7 @@ import { database } from '../storage/database.js';
 import { bookStore } from '../library/bookStore.js';
 import { readingStats } from '../library/readingStats.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
+import { audiobookController } from '../audio/audiobookController.js';
 import { epubReader } from '../epub/epubReader.js';
 import { pdfRenderer } from './pdfRenderer.js';
 import { textExtractor } from './textExtractor.js';
@@ -20,7 +21,10 @@ class PageManager {
   scrollToPage(pageNum, behavior = null, options = {}) {
     const state = stateManager.getState();
     if (!state.pdfDoc && state.activeFormat !== 'EPUB') return;
-    if (!options.keepAudio) audioPlayer.stop();
+    if (!options.keepAudio) {
+      if (audiobookController.isActive) audiobookController.stop();
+      else audioPlayer.stop();
+    }
 
     const prevPage = state.currentPage || 1;
     const clamped = Math.max(1, Math.min(state.totalPages, Number(pageNum) || 1));

@@ -128,6 +128,7 @@ import { database } from '../storage/database.js';
 import { settingsManager } from '../storage/settingsManager.js';
 import { translationCache } from '../translation/translationCache.js';
 import { translationManager } from '../translation/translationManager.js';
+import { audiobookController } from '../audio/audiobookController.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
 import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
@@ -135,6 +136,7 @@ import { languageUI } from './languageUI.js';
 import { libraryUI } from './libraryUI.js';
 import { askBookUI } from './askBookUI.js';
 import { exportUI } from './exportUI.js';
+import { handsFreeUI } from './handsFreeUI.js';
 import { qualityUI } from './qualityUI.js';
 import { quizUI } from './quizUI.js';
 import { quoteCardUI } from './quoteCardUI.js';
@@ -263,8 +265,12 @@ export class AppUI {
       onOpenQuizTab: () => {
         this.setSidebarVisible(true);
         this.switchSidebarTab('quiz');
-      }
+      },
+      onStartAudiobook: (pageNum) => audiobookController.startPage(pageNum)
     });
+    audiobookController.init();
+    handsFreeUI.init();
+    eventBus.on('ui:openHandsFree', () => handsFreeUI.openOverlay());
     readerToolsUI.init();
     exportUI.init();
     askBookUI.init();
@@ -729,6 +735,10 @@ export class AppUI {
       const state = stateManager.getState();
 
       if (e.key === 'Escape') {
+        if (handsFreeUI.overlayOpen) {
+          handsFreeUI.closeOverlay();
+          return;
+        }
         if (state.ui.zenMode) {
           readerToolsUI.setZenMode(false);
           return;
