@@ -56,6 +56,9 @@ async function hydrateAsyncData() {
     }
 
     const savedFlashcard = await database.getFlashcardState();
+    if (savedFlashcard?.starterSm2ById && typeof savedFlashcard.starterSm2ById === 'object') {
+      appUI.starterSm2ById = savedFlashcard.starterSm2ById;
+    }
     const { deck } = appUI._getActiveDeck();
     if (savedFlashcard && savedFlashcard.deckLength === deck.length) {
       if (

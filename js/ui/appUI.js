@@ -129,6 +129,7 @@ import { settingsManager } from '../storage/settingsManager.js';
 import { translationCache } from '../translation/translationCache.js';
 import { translationManager } from '../translation/translationManager.js';
 import { audiobookController } from '../audio/audiobookController.js';
+import { countDueCards, createInitialSm2State, isCardDue, previewNextIntervals, scheduleSm2Review } from '../learning/sm2.js';
 import { audioPlayer } from '../utils/audioPlayer.js';
 import { copyTextToClipboard, escapeHtml } from '../utils/helpers.js';
 import { perfMonitor } from '../utils/performance.js';
@@ -155,6 +156,9 @@ export class AppUI {
     this.toastTimer = null;
     this.toastRetryHandler = null;
     this.savedSearchTimer = null;
+    this.wordbookFilter = 'all'; // 'all' | 'starred' | 'notes' | 'book'
+    this.editingWordNoteId = null;
+    this.starterSm2ById = {};
 
     this.els = {
       openPdfMenuBtn: document.getElementById('openPdfMenuBtn'),
@@ -186,6 +190,7 @@ export class AppUI {
       tabCardsCount: document.getElementById('tabCardsCount'),
       savedWordsHeaderCount: document.getElementById('savedWordsHeaderCount'),
       savedSearchInput: document.getElementById('savedSearchInput'),
+      savedFilterPills: document.getElementById('savedFilterPills'),
       savedWordsList: document.getElementById('savedWordsList'),
       copyAllWordsBtn: document.getElementById('copyAllWordsBtn'),
       exportCsvBtn: document.getElementById('exportCsvBtn'),
@@ -211,6 +216,7 @@ export class AppUI {
 
       // Flashcards
       fcDeckBadge: document.getElementById('fcDeckBadge'),
+      fcDueCountBadge: document.getElementById('fcDueCountBadge'),
       fcIndexLabel: document.getElementById('fcIndexLabel'),
       fcTotalLabel: document.getElementById('fcTotalLabel'),
       fcProgressBar: document.getElementById('fcProgressBar'),
@@ -224,6 +230,11 @@ export class AppUI {
       fcSpeakBnBtn: document.getElementById('fcSpeakBnBtn'),
       fcSaveStarterBtn: document.getElementById('fcSaveStarterBtn'),
       fcShuffleBtn: document.getElementById('fcShuffleBtn'),
+      sm2RatingBar: document.getElementById('sm2RatingBar'),
+      sm2IntAgain: document.getElementById('sm2IntAgain'),
+      sm2IntHard: document.getElementById('sm2IntHard'),
+      sm2IntGood: document.getElementById('sm2IntGood'),
+      sm2IntEasy: document.getElementById('sm2IntEasy'),
       fcPrevBtn: document.getElementById('fcPrevBtn'),
       fcNextBtn: document.getElementById('fcNextBtn'),
 
@@ -260,7 +271,11 @@ export class AppUI {
     });
     languageUI.init();
     qualityUI.init();
-    settingsUI.init();
+    settingsUI.init({
+      onApplyTranslationMode: (mode) => this.applyTranslationMode(mode),
+      onExportFullBackup: () => this.exportWordbookJson(),
+      onImportFullBackup: (file) => this.importWordbookJsonFile(file)
+    });
     splitViewUI.init({
       onOpenQuizTab: () => {
         this.setSidebarVisible(true);
@@ -291,7 +306,8 @@ export class AppUI {
         this.switchSidebarTab(tab);
       },
       onOpenFile: (file) => (isEpubFile(file) ? epubReader.loadFromFile(file) : pdfManager.loadFromFile(file)),
-      onOpenEpubBuffer: (buf, name) => epubReader.loadFromArrayBuffer(buf, name)
+      onOpenEpubBuffer: (buf, name) => epubReader.loadFromArrayBuffer(buf, name),
+      onGetDueFlashcardsCount: () => this.getDueFlashcardCount()
     });
     document.getElementById('menuBackToLibraryBtn')?.addEventListener('click', () => {
       libraryUI.showLibraryView();
@@ -651,6 +667,18 @@ export class AppUI {
         this.renderSavedWords();
       }, 110);
     });
+    this.els.savedFilterPills?.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-wb-filter]');
+      if (!pill) return;
+      this.wordbookFilter = pill.dataset.wbFilter || 'all';
+      this.els.savedFilterPills.querySelectorAll('[data-wb-filter]').forEach((b) => {
+        const active = b.dataset.wbFilter === this.wordbookFilter;
+        b.className = active
+          ? 'px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 whitespace-nowrap'
+          : 'px-2.5 py-1 rounded-full text-[10px] font-medium bg-white/[0.03] border border-white/10 text-zinc-400 hover:text-zinc-200 whitespace-nowrap';
+      });
+      this.renderSavedWords();
+    });
     this.els.savedWordsList?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-saved-action]');
       if (!btn) return;
@@ -658,7 +686,14 @@ export class AppUI {
       if (action === 'speak-src') audioPlayer.speak(btn.dataset.speak, btn.dataset.lang || 'en', { id: btn.dataset.audioId || 'saved-src' });
       else if (action === 'speak-tgt') audioPlayer.speak(btn.dataset.speak, btn.dataset.lang || 'bn', { id: btn.dataset.bnAudioId || 'saved-tgt' });
       else if (action === 'practice-card') this.practiceSavedCard(btn.dataset.cardId);
-      else if (action === 'delete') this.deleteSavedWord(btn.dataset.deleteId);
+      else if (action === 'star') this.toggleWordStar(btn.dataset.cardId);
+      else if (action === 'edit-note') {
+        this.editingWordNoteId = this.editingWordNoteId === btn.dataset.cardId ? null : btn.dataset.cardId;
+        this.renderSavedWords();
+      } else if (action === 'save-note') {
+        const input = this.els.savedWordsList.querySelector(`[data-wb-note-input="${btn.dataset.cardId}"]`);
+        this.saveWordPersonalNote(btn.dataset.cardId, input?.value || '');
+      } else if (action === 'delete') this.deleteSavedWord(btn.dataset.deleteId);
     });
     this.els.copyAllWordsBtn?.addEventListener('click', () => {
       const list = stateManager.getState().savedWords;
@@ -699,6 +734,11 @@ export class AppUI {
       if (card) this.saveWordToWordbook(card);
     });
     this.els.fcShuffleBtn?.addEventListener('click', () => this.shuffleFlashcards());
+    this.els.sm2RatingBar?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sm2-rate]');
+      if (!btn) return;
+      this.rateCurrentFlashcard(btn.dataset.sm2Rate);
+    });
     this.els.fcPrevBtn?.addEventListener('click', () => this.stepFlashcard(-1));
     this.els.fcNextBtn?.addEventListener('click', () => this.stepFlashcard(1));
 
@@ -1053,6 +1093,11 @@ export class AppUI {
       targetLanguage: canonTgt,
       sourceDir: getTextDirection(canonSrc),
       targetDir: getTextDirection(canonTgt),
+      documentId: entry.documentId || state.documentId || '',
+      bookName: entry.bookName || state.pdfName || '',
+      isStarred: Boolean(entry.isStarred),
+      personalNote: String(entry.personalNote || ''),
+      sm2: entry.sm2 || createInitialSm2State(),
       savedAt: new Date().toISOString()
     };
     state.savedWords.unshift(item);
@@ -1089,6 +1134,28 @@ export class AppUI {
     this._persistFlashcardState();
   }
 
+  async toggleWordStar(id) {
+    const state = stateManager.getState();
+    const item = state.savedWords.find((w) => w.id === id);
+    if (!item) return;
+    item.isStarred = !item.isStarred;
+    await database.saveWordbookEntry(item);
+    this.renderSavedWords();
+    eventBus.emit('saved:updated', state.savedWords);
+  }
+
+  async saveWordPersonalNote(id, noteText) {
+    const state = stateManager.getState();
+    const item = state.savedWords.find((w) => w.id === id);
+    if (!item) return;
+    item.personalNote = String(noteText || '').trim();
+    this.editingWordNoteId = null;
+    await database.saveWordbookEntry(item);
+    this.renderSavedWords();
+    eventBus.emit('saved:updated', state.savedWords);
+    this.showToast('Saved personal vocabulary note');
+  }
+
   renderSavedWords() {
     const state = stateManager.getState();
     const total = state.savedWords.length;
@@ -1098,13 +1165,26 @@ export class AppUI {
     if (this.els.savedWordsHeaderCount) this.els.savedWordsHeaderCount.textContent = total;
 
     const q = (state.savedFilterQuery || '').trim().toLowerCase();
-    const filtered = q
-      ? state.savedWords.filter((w) => w.english.toLowerCase().includes(q) || (w.bangla && w.bangla.toLowerCase().includes(q)))
-      : state.savedWords;
+    const filtered = state.savedWords.filter((w) => {
+      if (this.wordbookFilter === 'starred' && !w.isStarred) return false;
+      if (this.wordbookFilter === 'notes' && !w.personalNote) return false;
+      if (this.wordbookFilter === 'book') {
+        if (!state.documentId && !state.pdfName) return false;
+        const matchDoc =
+          (state.documentId && w.documentId === state.documentId) ||
+          (state.pdfName && (w.bookName === state.pdfName || (w.contextSentence || '').includes(state.pdfName)));
+        if (!matchDoc) return false;
+      }
+      if (q) {
+        const hay = `${w.english || ''} ${w.bangla || ''} ${w.personalNote || ''} ${w.def || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
     if (!this.els.savedWordsList) return;
     if (filtered.length === 0) {
-      this.els.savedWordsList.innerHTML = `<div class="py-10 text-center text-xs text-zinc-500">${total === 0 ? 'No words saved yet.' : 'No matching words.'}</div>`;
+      this.els.savedWordsList.innerHTML = `<div class="py-10 text-center text-xs text-zinc-500">${total === 0 ? 'No words saved yet.' : 'No matching words for this filter.'}</div>`;
       return;
     }
 
@@ -1114,23 +1194,44 @@ export class AppUI {
         const tgtLang = canonicalizeLanguageTag(w.targetLanguage || 'bn');
         const srcTtsOk = getRegistryEntry(srcLang)?.tts?.supported !== false;
         const tgtTtsOk = getRegistryEntry(tgtLang)?.tts?.supported !== false;
+        const due = isCardDue(w);
+        const sm2Badge = due
+          ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px] font-mono">SM-2 Due</span>`
+          : `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-mono">${w.sm2?.intervalDays || 1}d</span>`;
+        const isEditingNote = this.editingWordNoteId === w.id;
+
         return `
       <div class="bg-zinc-950 border border-zinc-800/90 rounded-xl p-3 space-y-1.5">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <span dir="${escapeHtml(w.sourceDir || getTextDirection(srcLang))}" class="text-sm font-bold text-white bidi-plaintext block">${escapeHtml(w.english)}</span>
-            ${w.pos ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400">${escapeHtml(w.pos)}</span>` : ''}
-            <span class="inline-block ml-1 px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] text-emerald-400/90 font-mono">${escapeHtml(srcLang)}→${escapeHtml(tgtLang)}</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span dir="${escapeHtml(w.sourceDir || getTextDirection(srcLang))}" class="text-sm font-bold text-white bidi-plaintext">${escapeHtml(w.english)}</span>
+              ${w.pos ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400">${escapeHtml(w.pos)}</span>` : ''}
+              <span class="px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] text-emerald-400/90 font-mono">${escapeHtml(srcLang)}→${escapeHtml(tgtLang)}</span>
+              ${sm2Badge}
+            </div>
             <p dir="${escapeHtml(w.targetDir || getTextDirection(tgtLang))}" class="font-bn-book text-sm font-medium text-emerald-300 mt-0.5 bidi-plaintext">${escapeHtml(w.bangla)}</p>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <button data-saved-action="practice-card" data-card-id="${escapeHtml(w.id)}" title="Practice in Flashcards" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-sky-300"><i data-lucide="layers" class="w-3.5 h-3.5"></i></button>
+          <div class="flex items-center gap-0.5 shrink-0">
+            <button type="button" data-saved-action="star" data-card-id="${escapeHtml(w.id)}" title="Star Word" class="px-1.5 py-1 rounded-lg hover:bg-zinc-800 text-xs ${w.isStarred ? 'text-amber-400' : 'text-zinc-500 hover:text-amber-300'}">${w.isStarred ? '★' : '☆'}</button>
+            <button type="button" data-saved-action="edit-note" data-card-id="${escapeHtml(w.id)}" title="Add / Edit Personal Note" class="px-1.5 py-1 rounded-lg hover:bg-zinc-800 text-[11px] ${w.personalNote ? 'text-amber-300' : 'text-zinc-400'}">📝</button>
+            <button data-saved-action="practice-card" data-card-id="${escapeHtml(w.id)}" title="Practice in SM-2 Flashcards" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-sky-300"><i data-lucide="layers" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="speak-src" data-speak="${escapeHtml(w.english)}" data-lang="${escapeHtml(srcLang)}" data-audio-id="saved-src-${escapeHtml(w.id)}" ${srcTtsOk ? '' : 'disabled title="TTS unavailable for this language"'} class="p-1.5 rounded-lg hover:bg-zinc-800 text-sky-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="speak-tgt" data-speak="${escapeHtml(w.bangla)}" data-lang="${escapeHtml(tgtLang)}" data-bn-audio-id="saved-bn-${escapeHtml(w.id)}" ${tgtTtsOk ? '' : 'disabled title="TTS unavailable for this language"'} class="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
             <button data-saved-action="delete" data-delete-id="${escapeHtml(w.id)}" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
           </div>
         </div>
-        ${w.contextSentence ? `<p class="font-reading text-[11px] italic text-zinc-400 line-clamp-2">"${escapeHtml(w.contextSentence)}"</p>` : ''}
+        ${w.def ? `<p class="text-[11px] text-zinc-300 leading-relaxed select-text">${escapeHtml(w.def)}</p>` : ''}
+        ${w.contextSentence ? `<p class="font-reading text-[11px] italic text-zinc-400 line-clamp-2 select-text">"${escapeHtml(w.contextSentence)}"</p>` : ''}
+        ${w.personalNote && !isEditingNote ? `<div class="p-2 rounded-lg bg-zinc-900 border border-amber-500/25 text-[11px] text-amber-200 font-bn select-text">📝 ${escapeHtml(w.personalNote)}</div>` : ''}
+        ${
+          isEditingNote
+            ? `<div class="pt-1 flex items-center gap-1.5">
+                 <input type="text" data-wb-note-input="${escapeHtml(w.id)}" value="${escapeHtml(w.personalNote || '')}" placeholder="Write a personal memory hook or Bangla note..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 select-text" />
+                 <button type="button" data-saved-action="save-note" data-card-id="${escapeHtml(w.id)}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">Save</button>
+               </div>`
+            : ''
+        }
       </div>
     `;
       })
@@ -1255,13 +1356,46 @@ export class AppUI {
     return deck[realIdx] || deck[0];
   }
 
+  getDueFlashcardCount() {
+    const { deck, isStarter } = this._getActiveDeck();
+    if (isStarter) {
+      return deck.filter((c, i) => isCardDue({ sm2: this.starterSm2ById[c.english || i] })).length;
+    }
+    return countDueCards(deck);
+  }
+
+  async rateCurrentFlashcard(ratingKey = 'good') {
+    const state = stateManager.getState();
+    const { isStarter } = this._getActiveDeck();
+    const card = this._getCurrentFlashcard();
+    if (!card) return;
+
+    if (isStarter) {
+      const sKey = card.english || String(state.flashcardIdx);
+      const nextSm2 = scheduleSm2Review(this.starterSm2ById[sKey] || null, ratingKey);
+      this.starterSm2ById[sKey] = nextSm2;
+      this._persistFlashcardState();
+    } else {
+      card.sm2 = scheduleSm2Review(card.sm2 || null, ratingKey);
+      await database.saveWordbookEntry(card);
+      this.renderSavedWords();
+      eventBus.emit('saved:updated', state.savedWords);
+    }
+
+    eventBus.emit('flashcards:updated');
+    this.stepFlashcard(1);
+    const label = ratingKey.toUpperCase();
+    this.showToast(`SM-2 Rated ${label} — due count synced`);
+  }
+
   _persistFlashcardState() {
     const state = stateManager.getState();
     const { deck } = this._getActiveDeck();
     database.saveFlashcardState({
       deckLength: deck.length,
       flashcardIdx: state.flashcardIdx,
-      flashcardDeckOrder: state.flashcardDeckOrder
+      flashcardDeckOrder: state.flashcardDeckOrder,
+      starterSm2ById: this.starterSm2ById
     }).catch(() => {});
   }
 
@@ -1306,9 +1440,17 @@ export class AppUI {
       state.flashcardDeckOrder = deck.map((_, i) => i);
     }
     const total = deck.length;
+    const dueCount = this.getDueFlashcardCount();
     if (this.els.tabCardsCount) this.els.tabCardsCount.textContent = total;
+    if (this.els.fcDueCountBadge) this.els.fcDueCountBadge.textContent = String(dueCount);
     state.flashcardIdx = Math.max(0, Math.min(total - 1, state.flashcardIdx));
     const card = this._getCurrentFlashcard();
+    const activeSm2 = isStarter ? this.starterSm2ById[card.english || String(state.flashcardIdx)] : card?.sm2;
+    const intervals = previewNextIntervals(activeSm2 || null);
+    if (this.els.sm2IntAgain) this.els.sm2IntAgain.textContent = intervals.again;
+    if (this.els.sm2IntHard) this.els.sm2IntHard.textContent = intervals.hard;
+    if (this.els.sm2IntGood) this.els.sm2IntGood.textContent = intervals.good;
+    if (this.els.sm2IntEasy) this.els.sm2IntEasy.textContent = intervals.easy;
 
     if (this.els.fcDeckBadge) this.els.fcDeckBadge.textContent = isStarter ? 'Starter Literary Deck' : 'Your Saved Wordbook';
     if (this.els.fcIndexLabel) this.els.fcIndexLabel.textContent = state.flashcardIdx + 1;

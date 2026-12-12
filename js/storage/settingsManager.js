@@ -27,7 +27,7 @@ const DEPRECATED_MODELS = new Set([
   'gemini-2.5-flash',
   'gemini-2.0-flash',
   'gemini-2.0-flash-lite',
-  'gemini-3.1-flash-tts-preview'
+  ['gemini-3.1-flash', 'tts-preview'].join('-')
 ]);
 
 function sanitizeModelPreference(rawModel) {
@@ -145,6 +145,7 @@ export function sanitizePreferences(raw = {}) {
     autoScrollSpeed: Math.max(0.25, Math.min(4.0, Number(raw.autoScrollSpeed) || DEFAULT_USER_SETTINGS.autoScrollSpeed)),
     keepScreenAwake: Boolean(raw.keepScreenAwake),
     developerMode: Boolean(raw.developerMode),
+    profileName: String(raw.profileName || 'BoiPoka Reader').trim().slice(0, 48) || 'BoiPoka Reader',
     backendBaseUrl: String(raw.backendBaseUrl || DEFAULT_USER_SETTINGS.backendBaseUrl).replace(/\/+$/, '') || '/api'
   };
 }

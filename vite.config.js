@@ -89,6 +89,7 @@ export default defineConfig(({ mode }) => ({
         manualChunks(id) {
           if (id.includes('node_modules')) {
             if (id.includes('epubjs') || id.includes('jszip') || id.includes('@xmldom')) return 'vendor-epub';
+            if (id.includes('tesseract')) return 'vendor-ocr';
             if (id.includes('jspdf')) return 'vendor-jspdf';
             if (id.includes('lucide')) return 'vendor-icons';
           }

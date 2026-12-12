@@ -56,6 +56,7 @@ export const DEFAULT_USER_SETTINGS = {
   autoScrollSpeed: 1.0,
   keepScreenAwake: false,
   developerMode: false,
+  profileName: 'BoiPoka Reader',
   backendBaseUrl: '/api'
 };
 

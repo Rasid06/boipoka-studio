@@ -818,7 +818,13 @@
         </div>
         <div class="relative">
           <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-          <input id="savedSearchInput" type="text" placeholder="Filter saved words..." class="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl pl-8 pr-3 py-2 text-xs text-zinc-100" />
+          <input id="savedSearchInput" type="text" placeholder="Search saved words, Bangla meanings, or notes..." class="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl pl-8 pr-3 py-2 text-xs text-zinc-100 select-text" />
+        </div>
+        <div id="savedFilterPills" class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" data-wb-filter="all" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 whitespace-nowrap">All</button>
+          <button type="button" data-wb-filter="starred" class="px-2.5 py-1 rounded-full text-[10px] font-medium bg-white/[0.03] border border-white/10 text-zinc-400 hover:text-zinc-200 whitespace-nowrap">★ Starred</button>
+          <button type="button" data-wb-filter="notes" class="px-2.5 py-1 rounded-full text-[10px] font-medium bg-white/[0.03] border border-white/10 text-zinc-400 hover:text-zinc-200 whitespace-nowrap">📝 Notes</button>
+          <button type="button" data-wb-filter="book" class="px-2.5 py-1 rounded-full text-[10px] font-medium bg-white/[0.03] border border-white/10 text-zinc-400 hover:text-zinc-200 whitespace-nowrap">📖 Current Book</button>
         </div>
         <div id="savedWordsList" class="space-y-2 flex-1 overflow-y-auto pr-1"></div>
       </div>
@@ -828,8 +834,9 @@
         <div id="flashcardArena" class="flex-1 flex flex-col justify-between gap-4">
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-xl flex-wrap">
-              <div class="flex items-center gap-2 min-w-0">
+              <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
                 <span id="fcDeckBadge" class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/25 text-[10px] font-semibold">Starter Literary Deck</span>
+                <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 text-[10px] font-mono font-semibold"><span id="fcDueCountBadge">6</span> due</span>
                 <span class="font-mono text-[11px] text-zinc-400"><span id="fcIndexLabel">1</span> / <span id="fcTotalLabel">6</span></span>
               </div>
               <div class="flex items-center gap-1">
@@ -865,9 +872,27 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2.5">
-            <button id="fcPrevBtn" type="button" class="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i><span>Previous</span></button>
-            <button id="fcNextBtn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5"><span>Next Card</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
+          <!-- SM-2 SPACED REPETITION RATING BAR (Again / Hard / Good / Easy) -->
+          <div class="space-y-2">
+            <div id="sm2RatingBar" class="grid grid-cols-4 gap-1.5">
+              <button type="button" data-sm2-rate="again" class="py-2 px-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 text-[11px] font-semibold flex flex-col items-center transition">
+                <span>Again</span><span id="sm2IntAgain" class="text-[9px] font-mono opacity-80">10m</span>
+              </button>
+              <button type="button" data-sm2-rate="hard" class="py-2 px-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold flex flex-col items-center transition">
+                <span>Hard</span><span id="sm2IntHard" class="text-[9px] font-mono opacity-80">1d</span>
+              </button>
+              <button type="button" data-sm2-rate="good" class="py-2 px-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold flex flex-col items-center transition">
+                <span>Good</span><span id="sm2IntGood" class="text-[9px] font-mono opacity-80">1d</span>
+              </button>
+              <button type="button" data-sm2-rate="easy" class="py-2 px-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold flex flex-col items-center transition">
+                <span>Easy</span><span id="sm2IntEasy" class="text-[9px] font-mono opacity-80">4d</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button id="fcPrevBtn" type="button" class="py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i><span>Previous</span></button>
+              <button id="fcNextBtn" type="button" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5"><span>Next Card</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
+            </div>
           </div>
         </div>
       </div>
@@ -1033,113 +1058,449 @@
     </div>
   </div>
 
-  <!-- SETTINGS MODAL (Secure Server-Side Backend Architecture) -->
-  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none overflow-y-auto">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-5 shadow-2xl animate-pop-in my-auto max-h-[92vh] overflow-y-auto">
-      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
-        <div class="flex items-center gap-2.5">
-          <svg class="w-9 h-9 block" aria-label="Logo"><use href="#boipoka-logo"></use></svg>
-          <div>
-            <h3 class="text-sm font-bold text-white">AI Backend Proxy, Style &amp; Audio Settings</h3>
-            <p class="text-[11px] text-zinc-400">API secrets stay safely on the server (.env) — never in localStorage</p>
+  <!-- COMPLETE V13 SETTINGS MODAL (10 Categories + Instant Offline Bangla/English Search + Developer Mode Gate) -->
+  <div id="settingsModal" role="dialog" aria-label="BoiPoka Studio v13 Settings" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 select-none overflow-y-auto">
+    <div class="bp-surface-panel bg-[#11161D] border border-white/10 rounded-2xl max-w-4xl w-full shadow-2xl animate-pop-in my-auto max-h-[93vh] flex flex-col overflow-hidden">
+      <!-- Top Header + Instant Offline BN/EN Search Bar -->
+      <div class="p-4 border-b border-white/10 bg-[#0B0F14]/90 space-y-3 shrink-0">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <svg class="w-9 h-9 block shrink-0" aria-label="Logo"><use href="#boipoka-logo"></use></svg>
+            <div class="min-w-0">
+              <h3 class="text-sm sm:text-base font-bold text-white truncate">BoiPoka Studio v13 Settings <span class="font-bn text-xs text-emerald-400 font-normal">• সেটিংস</span></h3>
+              <p class="text-[11px] text-zinc-400 truncate">10 categories • Instant offline Bangla &amp; English search • Local-first privacy</p>
+            </div>
           </div>
+          <button id="closeSettingsBtn" type="button" aria-label="Close settings" class="p-2 rounded-xl hover:bg-white/[0.08] text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
-        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400"><i data-lucide="x" class="w-4 h-4"></i></button>
+
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="settingsSearchInput" type="search" placeholder="Search settings in English or বাংলা (e.g. থিম, কণ্ঠ, ফন্ট, ক্যাশ, AMOLED, voice)..." class="w-full bg-[#11161D] border border-white/10 focus:border-[#10B981] rounded-xl pl-10 pr-3.5 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none select-text" />
+        </div>
+        <div id="settingsSearchJumpChips" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"></div>
       </div>
 
-      <div class="mt-4 space-y-4">
-        <div id="backendConfigBanner"></div>
+      <!-- Two-Column Responsive Body: Left Category Index + Right Scrollable Categories -->
+      <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        <!-- Category Navigation Strip -->
+        <nav id="settingsCategoryNav" aria-label="Settings Categories" class="flex md:flex-col gap-1 p-2.5 md:w-56 border-b md:border-b-0 md:border-r border-white/10 bg-[#0B0F14]/60 overflow-x-auto md:overflow-y-auto no-scrollbar shrink-0">
+          <button type="button" data-settings-cat-nav="cat-account" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] whitespace-nowrap">A. Account &amp; Sync</button>
+          <button type="button" data-settings-cat-nav="cat-appearance" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">B. Appearance</button>
+          <button type="button" data-settings-cat-nav="cat-ai" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">C. AI &amp; Translation</button>
+          <button type="button" data-settings-cat-nav="cat-reading" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">D. Reading &amp; Fonts</button>
+          <button type="button" data-settings-cat-nav="cat-audio" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">E. Audio &amp; Voice</button>
+          <button type="button" data-settings-cat-nav="cat-habits" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">F. Reading Habits</button>
+          <button type="button" data-settings-cat-nav="cat-stats" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">G. Statistics</button>
+          <button type="button" data-settings-cat-nav="cat-storage" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">H. Storage &amp; Cache</button>
+          <button type="button" data-settings-cat-nav="cat-developer" class="hidden px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-amber-300 hover:bg-amber-500/10 whitespace-nowrap">I. Developer Mode</button>
+          <button type="button" data-settings-cat-nav="cat-about" class="px-2.5 py-2 rounded-xl text-left text-xs font-medium text-zinc-300 hover:bg-white/[0.06] whitespace-nowrap">J. About BoiPoka</button>
+        </nav>
 
-        <div>
-          <label for="backendUrlInput" class="block text-xs font-semibold text-zinc-200 mb-1">Backend API Base URL</label>
-          <div class="flex items-center gap-2">
-            <input id="backendUrlInput" type="text" value="/api" class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
-            <button id="testApiKeyBtn" type="button" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap">🧪 Test Backend</button>
+        <!-- Scrollable Category Sections -->
+        <div id="settingsScrollCanvas" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+          <!-- Helpful Empty State When Search Matches Nothing -->
+          <div id="settingsSearchEmptyState" class="hidden py-12 px-4 rounded-2xl bg-[#0B0F14] border border-white/10 text-center space-y-2">
+            <p class="text-sm font-semibold text-zinc-200">No settings matched your search</p>
+            <p class="font-bn text-xs text-zinc-400">কোনো সেটিংস পাওয়া যায়নি — অন্য বাংলা বা ইংরেজি শব্দ লিখে চেষ্টা করুন।</p>
           </div>
-          <div id="apiTestResultCard" class="hidden mt-3 rounded-xl p-3 text-xs"></div>
-        </div>
 
-        <div>
-          <div class="flex items-center justify-between gap-2 mb-1.5">
-            <label for="modelSelect" class="block text-xs font-semibold text-zinc-200">AI Model</label>
-            <button id="fetchModelsBtn" type="button" class="px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-semibold">🔄 Fetch Models</button>
-          </div>
-          <select id="modelSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100">
-            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite — Fast Reliable (Default)</option>
-            <option value="gemini-flash-lite-latest">Gemini Flash-Lite Latest — Always Current</option>
-            <option value="gemini-3.8-flash">Gemini 3.8 Flash — Latest Standard</option>
-            <option value="gemini-flash-latest">Gemini Flash Latest — Auto Alias</option>
-            <option value="gemini-3.5-flash">Gemini 3.5 Flash — Balanced</option>
-            <option value="gemini-pro-latest">Gemini Pro Latest — High Accuracy</option>
-            <option value="gemini-2.5-flash">Gemini 2.5 Flash — Legacy (Auto-fallback if 404)</option>
-            <optgroup id="fetchedModelsOptGroup" label="☁️ Live Models From Backend" class="hidden"></optgroup>
-            <option value="custom">✏️ Custom Model ID...</option>
-          </select>
-          <p id="modelSyncStatus" class="hidden text-[11px] mt-1.5"></p>
-          <div id="customModelInputWrapper" class="hidden mt-2">
-            <input id="customModelInput" type="text" placeholder="e.g., gemini-3.5-flash-lite" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label for="thinkingSpeedSelect" class="block text-xs font-semibold text-zinc-200 mb-1.5">AI Speed / Thinking</label>
-            <select id="thinkingSpeedSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100">
-              <option value="fast">⚡ Ultra-Fast</option>
-              <option value="balanced">⚖️ Balanced</option>
-              <option value="deep">🧠 Deep Literary</option>
-            </select>
-          </div>
-          <div>
-            <label for="literaryStyleSelect" class="block text-xs font-semibold text-zinc-200 mb-1.5">Prose Style</label>
-            <select id="literaryStyleSelect" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100">
-              <option value="literary">📖 Classic Literary</option>
-              <option value="accessible">🌿 Smooth &amp; Simple</option>
-              <option value="academic">🎓 Academic</option>
-            </select>
-          </div>
-        </div>
-
-        <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 cursor-pointer">
-          <input id="enableAsyncQcCheckbox" type="checkbox" class="mt-0.5 w-3.5 h-3.5 rounded" />
-          <div class="text-[11px]">
-            <span class="font-semibold text-zinc-200">✨ Async Background Translation Quality Control</span>
-            <p class="text-zinc-400 mt-0.5">Shows translation immediately, then runs quality scoring &amp; review asynchronously.</p>
-          </div>
-        </label>
-
-        <div class="pt-3.5 border-t border-zinc-800/90 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-emerald-300">🔊 Bangla Neural Audio (Edge TTS)</span>
-            <button id="testBnAudioBtn" type="button" data-bn-audio-id="settings-test" data-idle-label="Preview" data-stop-label="Stop" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-semibold transition">
-              <span class="bn-audio-label">Preview</span>
-            </button>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div class="sm:col-span-2">
-              <select id="bnVoiceSelect" aria-label="Bangla Neural Voice" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100 font-bn"></select>
+          <!-- A. ACCOUNT & LOCAL SYNC -->
+          <section id="cat-account" data-settings-cat="cat-account" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">A. Account &amp; Workspace Sync</h4>
+              <span id="setSyncStatusBadge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">Local IndexedDB • Active</span>
             </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="setProfileNameInput" class="block text-[11px] text-zinc-400 mb-1">Reader Profile Name</label>
+                <input id="setProfileNameInput" type="text" maxlength="48" value="BoiPoka Reader" class="w-full bg-[#11161D] border border-white/10 focus:border-[#10B981] rounded-xl px-3 py-2 text-xs text-zinc-100 focus:outline-none select-text" />
+              </div>
+              <div class="flex flex-col justify-end">
+                <span id="setLastSyncLabel" class="text-[11px] text-zinc-400 mb-1.5">Sync Mode: Local IndexedDB (Firebase Cloud Ready)</span>
+                <div class="flex items-center gap-2">
+                  <button id="setFullBackupExportBtn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-xs font-semibold transition">Export Full Backup</button>
+                  <label class="flex-1 cursor-pointer py-2 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-200 text-xs font-medium text-center transition">
+                    Restore JSON
+                    <input id="setFullBackupImportInput" type="file" accept="application/json,.json" class="hidden" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- B. APPEARANCE & PERSONALIZATION -->
+          <section id="cat-appearance" data-settings-cat="cat-appearance" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3.5">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">B. Appearance &amp; Personalization</h4>
+            <div id="setThemeModeGroup">
+              <span class="block text-[11px] text-zinc-400 mb-1.5">Theme Mode (5 Modes)</span>
+              <div class="grid grid-cols-5 gap-1.5">
+                <button type="button" data-theme="amoled" class="theme-btn py-2 rounded-xl text-xs font-mono font-bold border border-white/10">OLED</button>
+                <button type="button" data-theme="dark" class="theme-btn py-2 rounded-xl text-xs font-medium border border-white/10">Dark</button>
+                <button type="button" data-theme="sepia" class="theme-btn py-2 rounded-xl text-xs font-medium border border-white/10">Sepia</button>
+                <button type="button" data-theme="light" class="theme-btn py-2 rounded-xl text-xs font-medium border border-white/10">Light</button>
+                <button type="button" data-theme="system" class="theme-btn py-2 rounded-xl text-xs font-medium border border-white/10">System</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div id="setAccentPresetGroup">
+                <span class="block text-[11px] text-zinc-400 mb-1.5">Accent Color Preset</span>
+                <div class="flex items-center gap-2.5">
+                  <button type="button" data-accent-btn="emerald" title="Emerald (#10B981)" class="w-6 h-6 rounded-full bg-[#10B981] ring-2 ring-white transition"></button>
+                  <button type="button" data-accent-btn="sky" title="Sky (#0EA5E9)" class="w-6 h-6 rounded-full bg-[#0EA5E9] opacity-75 hover:opacity-100 transition"></button>
+                  <button type="button" data-accent-btn="violet" title="Violet (#8B5CF6)" class="w-6 h-6 rounded-full bg-[#8B5CF6] opacity-75 hover:opacity-100 transition"></button>
+                  <button type="button" data-accent-btn="amber" title="Amber (#F59E0B)" class="w-6 h-6 rounded-full bg-[#F59E0B] opacity-75 hover:opacity-100 transition"></button>
+                  <button type="button" data-accent-btn="rose" title="Rose (#F43F5E)" class="w-6 h-6 rounded-full bg-[#F43F5E] opacity-75 hover:opacity-100 transition"></button>
+                </div>
+              </div>
+              <div>
+                <label for="setUiLanguageSelect" class="block text-[11px] text-zinc-400 mb-1">Interface Language</label>
+                <select id="setUiLanguageSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100">
+                  <option value="en">English + বাংলা Studio</option>
+                  <option value="bn">বাংলা (Bangla First)</option>
+                </select>
+              </div>
+            </div>
+            <label class="flex items-center justify-between gap-2 text-xs text-zinc-200 cursor-pointer pt-1">
+              <span>Reduce UI Animations &amp; Page Transitions</span>
+              <input id="setReduceAnimationsToggle" type="checkbox" class="w-4 h-4 rounded" />
+            </label>
+          </section>
+
+          <!-- C. AI & TRANSLATION -->
+          <section id="cat-ai" data-settings-cat="cat-ai" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3.5">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">C. AI &amp; Translation</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label for="setTranslationModeSelect" class="block text-[11px] text-zinc-400 mb-1">Translation Engine</label>
+                <select id="setTranslationModeSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100">
+                  <option value="book-ai">📖 Book-Grade AI</option>
+                  <option value="basic">⚡ Instant / Offline-First</option>
+                </select>
+              </div>
+              <div>
+                <label for="thinkingSpeedSelect" class="block text-[11px] text-zinc-400 mb-1">AI Speed / Thinking</label>
+                <select id="thinkingSpeedSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100">
+                  <option value="fast">⚡ Ultra-Fast</option>
+                  <option value="balanced">⚖️ Balanced</option>
+                  <option value="deep">🧠 Deep Literary</option>
+                </select>
+              </div>
+              <div>
+                <label for="literaryStyleSelect" class="block text-[11px] text-zinc-400 mb-1">Translation Tone / Style</label>
+                <select id="literaryStyleSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100">
+                  <option value="literary">📖 Classic Literary</option>
+                  <option value="accessible">🌿 Smooth &amp; Modern</option>
+                  <option value="academic">🎓 Academic</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="setSourceLangQuickSelect" class="block text-[11px] text-zinc-400 mb-1">Default Source Language (24 Choices)</label>
+                <select id="setSourceLangQuickSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100"></select>
+              </div>
+              <div>
+                <label for="setTargetLangQuickSelect" class="block text-[11px] text-zinc-400 mb-1">Default Target Language</label>
+                <select id="setTargetLangQuickSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100"></select>
+              </div>
+            </div>
+
+            <div class="space-y-2 pt-1">
+              <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="enableAsyncQcCheckbox" type="checkbox" class="mt-0.5 w-3.5 h-3.5 rounded" />
+                <div class="text-[11px]">
+                  <span class="font-semibold text-zinc-200">✨ Async Background Translation Quality Control (TQC)</span>
+                  <p class="text-zinc-400 mt-0.5">Shows translation immediately, then runs weighted quality scoring &amp; review asynchronously.</p>
+                </div>
+              </label>
+              <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#11161D] border border-white/10 text-xs text-zinc-200 cursor-pointer">
+                <span>Save Smart Recent Lookups History (fuzzy-deduplicated 20-entry log)</span>
+                <input id="setLookupHistoryToggle" type="checkbox" checked class="w-4 h-4 rounded" />
+              </label>
+            </div>
+          </section>
+
+          <!-- D. READING PREFERENCES & LIVE BANGLA TYPOGRAPHY PREVIEW -->
+          <section id="cat-reading" data-settings-cat="cat-reading" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3.5">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">D. Reading Preferences &amp; Live Bangla Preview</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label for="setBnFontFamilySelect" class="block text-[11px] text-zinc-400 mb-1">Bangla Font</label>
+                <select id="setBnFontFamilySelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="serif">Serif (সাহিত্যিক)</option>
+                  <option value="sans">Sans (আধুনিক)</option>
+                </select>
+              </div>
+              <div>
+                <label for="setBnLineHeightSelect" class="block text-[11px] text-zinc-400 mb-1">Line Height</label>
+                <select id="setBnLineHeightSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100 font-mono">
+                  <option value="1.4">1.4x (Compact)</option>
+                  <option value="1.6">1.6x (Balanced)</option>
+                  <option value="1.85" selected>1.85x (Book)</option>
+                </select>
+              </div>
+              <div>
+                <label for="setReadingAlignSelect" class="block text-[11px] text-zinc-400 mb-1">Alignment</label>
+                <select id="setReadingAlignSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="left">Left Aligned</option>
+                  <option value="justify">Justified</option>
+                </select>
+              </div>
+              <div>
+                <label for="setReadingWidthSelect" class="block text-[11px] text-zinc-400 mb-1">Reading Width</label>
+                <select id="setReadingWidthSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="compact">Compact</option>
+                  <option value="comfortable" selected>Comfortable</option>
+                  <option value="wide">Wide</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <label for="setBnFontSizeSlider">Bangla Font Size</label>
+                  <span id="setBnFontSizeVal" class="font-mono text-zinc-200">16px</span>
+                </div>
+                <input id="setBnFontSizeSlider" type="range" min="13" max="26" step="1" value="16" class="w-full accent-emerald-400" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <label for="setNightDimmerSlider">Warm Eye-Shield Night Dimmer</label>
+                  <span id="setNightDimmerVal" class="font-mono text-amber-300">0%</span>
+                </div>
+                <input id="setNightDimmerSlider" type="range" min="0" max="75" step="5" value="0" class="w-full accent-amber-400" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <label for="setBnLetterSpacingSlider">Letter Spacing</label>
+                  <span id="setBnLetterSpacingVal" class="font-mono text-zinc-200">0em</span>
+                </div>
+                <input id="setBnLetterSpacingSlider" type="range" min="-0.01" max="0.06" step="0.01" value="0" class="w-full accent-emerald-400" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <label for="setBnParaSpacingSlider">Paragraph Spacing</label>
+                  <span id="setBnParaSpacingVal" class="font-mono text-zinc-200">1.0em</span>
+                </div>
+                <input id="setBnParaSpacingSlider" type="range" min="0.7" max="1.8" step="0.1" value="1.0" class="w-full accent-emerald-400" />
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-[#11161D] border border-emerald-500/25 space-y-1">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">Live Bangla Typography Preview</div>
+              <p id="setBanglaLivePreview" class="font-bn-book text-emerald-100 select-text" style="font-size: 16px; line-height: 1.85;">নদীর প্রশস্ত মোহনায় সন্ধ্যার ম্লান আলো নেমে এলে মনে হয় স্মৃতিই সময়ের বিরুদ্ধে মানুষের একমাত্র আশ্রয়।</p>
+            </div>
+          </section>
+
+          <!-- E. AUDIO & BANGLA VOICE STUDIO -->
+          <section id="cat-audio" data-settings-cat="cat-audio" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">E. Audio &amp; Bangla Voice Studio</h4>
+              <button id="testBnAudioBtn" type="button" data-bn-audio-id="settings-test" data-idle-label="Preview" data-stop-label="Stop" class="px-3 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-semibold transition">
+                <span class="bn-audio-label">Preview</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label for="setBnVoiceModeSelect" class="block text-[11px] text-zinc-400 mb-1">Voice Engine Mode</label>
+                <select id="setBnVoiceModeSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="ai">🎙️ AI Human Voice (Neural)</option>
+                  <option value="browser">💻 Browser SpeechSynthesis</option>
+                </select>
+              </div>
+              <div>
+                <label for="bnVoiceSelect" class="block text-[11px] text-zinc-400 mb-1">Bangla Narrator Persona</label>
+                <select id="bnVoiceSelect" aria-label="Bangla Neural Voice" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100 font-bn"></select>
+              </div>
+              <div>
+                <label for="bnSpeedSelect" class="block text-[11px] text-zinc-400 mb-1">Speaking Speed</label>
+                <select id="bnSpeedSelect" aria-label="Bangla Storytelling Speed" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="0.85">0.85x</option>
+                  <option value="0.94" selected>0.94x (Natural)</option>
+                  <option value="1">1.0x</option>
+                  <option value="1.15">1.15x</option>
+                  <option value="1.25">1.25x</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <label for="setBnPitchSlider">Voice Pitch</label>
+                  <span id="setBnPitchVal" class="font-mono text-zinc-200">1.0x</span>
+                </div>
+                <input id="setBnPitchSlider" type="range" min="0.8" max="1.2" step="0.05" value="1" class="w-full accent-emerald-400" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <label for="setBnVolumeSlider">Audio Volume</label>
+                  <span id="setBnVolumeVal" class="font-mono text-zinc-200">100%</span>
+                </div>
+                <input id="setBnVolumeSlider" type="range" min="0.2" max="1" step="0.05" value="1" class="w-full accent-emerald-400" />
+              </div>
+              <div>
+                <label for="setAudioQualitySelect" class="block text-[11px] text-zinc-400 mb-1">Audio Stream Quality</label>
+                <select id="setAudioQualitySelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-zinc-100">
+                  <option value="high">High (24kHz Neural MP3)</option>
+                  <option value="standard">Standard (Low Data)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-zinc-300">
+              <label class="flex items-center gap-2 p-2 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="bnAutoPlayCheckbox" type="checkbox" class="w-3.5 h-3.5 rounded" />
+                <span>Auto-play lookup audio</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="setMediaSessionToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded" />
+                <span>OS Lock-Screen Media Keys</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="setAutoNextAudioToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded" />
+                <span>Gapless Auto-Next Page</span>
+              </label>
+            </div>
+
+            <div id="bnAudioTestStatus" class="hidden px-2.5 py-1.5 rounded-lg bg-[#11161D] border border-emerald-500/30 text-[11px] text-emerald-300"></div>
+          </section>
+
+          <!-- F. READING HABITS & GOALS -->
+          <section id="cat-habits" data-settings-cat="cat-habits" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">F. Reading Habits &amp; Daily Goals</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label for="setDailyGoalMinutesInput" class="block text-[11px] text-zinc-400 mb-1">Daily Reading Goal (mins)</label>
+                <input id="setDailyGoalMinutesInput" type="number" min="5" max="240" value="20" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
+              </div>
+              <div>
+                <label for="setDailyGoalCardsInput" class="block text-[11px] text-zinc-400 mb-1">Daily SM-2 Flashcard Goal</label>
+                <input id="setDailyGoalCardsInput" type="number" min="3" max="100" value="10" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
+              </div>
+              <div>
+                <label for="setAutoScrollSpeedInput" class="block text-[11px] text-zinc-400 mb-1">Default Auto-Scroll Speed</label>
+                <input id="setAutoScrollSpeedInput" type="number" min="0.5" max="3.0" step="0.25" value="1.0" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-zinc-200">
+              <label class="flex items-center gap-2 p-2 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="setKeepAwakeToggle" type="checkbox" class="w-3.5 h-3.5 rounded" />
+                <span>Keep Screen Awake (Wake Lock)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="setAutoPreTranslateToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded" />
+                <span>Pre-Translate Page N+1</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-xl bg-[#11161D] border border-white/10 cursor-pointer">
+                <input id="setDailyReminderToggle" type="checkbox" class="w-3.5 h-3.5 rounded" />
+                <span>Daily Goal Banner Reminder</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- G. READING STATISTICS (REAL DATA ONLY) -->
+          <section id="cat-stats" data-settings-cat="cat-stats" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">G. Reading Statistics (100% Real Activity)</h4>
+              <span class="text-[10px] font-mono text-zinc-400">IndexedDB Tracked</span>
+            </div>
+            <div id="settingsStatsOverview" class="space-y-3 text-xs"></div>
+          </section>
+
+          <!-- H. PERFORMANCE & STORAGE (SAFE CACHE ISOLATION) -->
+          <section id="cat-storage" data-settings-cat="cat-storage" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">H. Performance &amp; Storage</h4>
+              <button id="setSafeClearCacheBtn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold transition">
+                Clear AI &amp; OCR Cache Safely
+              </button>
+            </div>
+            <p class="text-[11px] text-zinc-400">Clearing caches frees translation/OCR storage while keeping all your books, bookmarks, highlights, notes, Wordbook &amp; Glossary 100% untouched.</p>
+            <div id="settingsStorageBreakdown" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+          </section>
+
+          <!-- I. ADVANCED & DEVELOPER SETTINGS (STRICTLY HIDDEN UNTIL DEVELOPER MODE IS ENABLED) -->
+          <section id="cat-developer" data-settings-cat="cat-developer" class="hidden p-4 rounded-2xl bg-[#0B0F14] border border-amber-500/35 space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-amber-300">I. Advanced &amp; Developer Diagnostics</h4>
+              <span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono text-amber-200">DEV MODE</span>
+            </div>
+
+            <div id="backendConfigBanner"></div>
+
             <div>
-              <select id="bnSpeedSelect" aria-label="Bangla Storytelling Speed" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2 text-xs text-zinc-100">
-                <option value="0.85">0.85x</option>
-                <option value="0.94" selected>0.94x (Natural)</option>
-                <option value="1">1.0x</option>
-                <option value="1.15">1.15x</option>
-                <option value="1.25">1.25x</option>
-              </select>
+              <label for="backendUrlInput" class="block text-xs font-semibold text-zinc-200 mb-1">Backend API Base URL</label>
+              <div class="flex items-center gap-2">
+                <input id="backendUrlInput" type="text" value="/api" class="flex-1 bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100 select-text" />
+                <button id="testApiKeyBtn" type="button" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap">🧪 Test Backend</button>
+              </div>
+              <div id="apiTestResultCard" class="hidden mt-2.5 rounded-xl p-3 text-xs"></div>
             </div>
-          </div>
-          <label class="flex items-center gap-2 text-xs text-zinc-300">
-            <input id="bnAutoPlayCheckbox" type="checkbox" class="w-3.5 h-3.5 rounded" />
-            <span>Auto-play audio after translating a selection</span>
-          </label>
-          <div id="bnAudioTestStatus" class="hidden px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-emerald-300"></div>
+
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <label for="modelSelect" class="block text-xs font-semibold text-zinc-200">Active Gemini AI Model</label>
+                <button id="fetchModelsBtn" type="button" class="px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-semibold">🔄 Fetch Models</button>
+              </div>
+              <select id="modelSelect" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs text-zinc-100">
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite — Fast Reliable (Default)</option>
+                <option value="gemini-flash-lite-latest">Gemini Flash-Lite Latest — Always Current</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash — Latest Standard</option>
+                <option value="gemini-flash-latest">Gemini Flash Latest — Auto Alias</option>
+                <option value="gemini-3.5-flash">Gemini 3.5 Flash — Balanced</option>
+                <option value="gemini-pro-latest">Gemini Pro Latest — High Accuracy</option>
+                <optgroup id="fetchedModelsOptGroup" label="☁️ Live Models From Backend" class="hidden"></optgroup>
+                <option value="custom">✏️ Custom Model ID...</option>
+              </select>
+              <p id="modelSyncStatus" class="hidden text-[11px] mt-1.5"></p>
+              <div id="customModelInputWrapper" class="hidden mt-2">
+                <input id="customModelInput" type="text" placeholder="e.g., gemini-3.5-flash-lite" class="w-full bg-[#11161D] border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-zinc-100 select-text" />
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#11161D] border border-white/10 space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-zinc-200">TTS 404 Circuit Breaker &amp; Error Diagnostics</span>
+                <button id="setResetCircuitBreakerBtn" type="button" class="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-emerald-300">Reset Breaker</button>
+              </div>
+              <pre id="settingsDevDiagnosticsBox" class="text-[10px] font-mono text-zinc-400 whitespace-pre-wrap max-h-28 overflow-y-auto"></pre>
+            </div>
+          </section>
+
+          <!-- J. ABOUT BOIPOKA STUDIO -->
+          <section id="cat-about" data-settings-cat="cat-about" class="p-4 rounded-2xl bg-[#0B0F14] border border-white/10 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">J. About BoiPoka Studio</h4>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono font-semibold text-emerald-300">v13.0.0</span>
+            </div>
+            <div id="settingsAboutCard" class="space-y-2 text-xs text-zinc-300 leading-relaxed select-text">
+              <p><strong class="text-white">BoiPoka Studio Web v13 (13.0.0)</strong> — Smart 24-language PDF &amp; EPUB reader with literary Bangla AI translation, streaming neural audiobook, Gemini Vision camera scanner, TQC &amp; Glossary, and SM-2 spaced repetition flashcards.</p>
+              <p class="text-[11px] text-zinc-400">Created by <strong class="text-zinc-200">Mohammad Rasid</strong> • Support: <a href="mailto:mohammadrasid2006@gmail.com" class="text-emerald-300 underline font-mono">mohammadrasid2006@gmail.com</a></p>
+              <details class="p-2.5 rounded-xl bg-[#11161D] border border-white/10 text-[11px] text-zinc-400">
+                <summary class="cursor-pointer font-semibold text-zinc-200">Privacy Policy &amp; Terms of Service</summary>
+                <p class="mt-1.5">Your imported PDF/EPUB files, bookmarks, highlights, notes, and Wordbook stay locally in your browser's IndexedDB. Only explicit text/image snippets sent for AI translation or TTS pass over HTTPS through the stateless server proxy without storing secret API keys in localStorage.</p>
+              </details>
+            </div>
+            <label class="flex items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs text-zinc-400 cursor-pointer">
+              <span>Enable Developer Mode (exposes Category I diagnostics &amp; custom proxy/model controls)</span>
+              <input id="developerModeToggle" type="checkbox" class="w-4 h-4 rounded" />
+            </label>
+          </section>
         </div>
       </div>
 
-      <div class="mt-5 pt-3 border-t border-zinc-800 flex items-center justify-end gap-2">
-        <button id="cancelSettingsBtn" type="button" class="px-3.5 py-2 rounded-xl bg-zinc-800 text-xs font-medium text-zinc-300">Cancel</button>
-        <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Save Preferences</button>
+      <!-- Sticky Modal Footer -->
+      <div class="px-4 py-3 border-t border-white/10 bg-[#0B0F14]/95 flex items-center justify-between gap-2 shrink-0">
+        <span class="text-[11px] text-zinc-500 hidden sm:inline">BoiPoka Studio v13.0.0 • All preferences auto-validated</span>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="cancelSettingsBtn" type="button" class="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-zinc-200">Cancel</button>
+          <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-xs font-semibold text-zinc-950">Save Preferences</button>
+        </div>
       </div>
     </div>
   </div>
