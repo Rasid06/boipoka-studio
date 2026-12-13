@@ -266,9 +266,11 @@ export class LibraryUI {
     eventBus.on('flashcards:updated', () => this.updateBadges());
     eventBus.on('stats:updated', () => this.renderWordOfDay());
     eventBus.on('pdf:loaded', () => {
+      stateManager.getState().ui.showingLibrary = false;
       this._setBackToLibraryVisible(true);
     });
     eventBus.on('epub:loaded', () => {
+      stateManager.getState().ui.showingLibrary = false;
       this._setBackToLibraryVisible(true);
     });
   }

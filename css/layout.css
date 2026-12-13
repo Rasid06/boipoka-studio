@@ -1,6 +1,6 @@
 /* PDF Reader Viewport Safe Scroll Zone & Page Card Depth */
 #readerViewport {
-  background-color: #111214;
+  background-color: var(--surface-canvas);
   scroll-padding-top: 16px;
   scroll-padding-bottom: 120px;
 }

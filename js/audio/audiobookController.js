@@ -41,6 +41,7 @@ export class AudiobookController {
     this.currentSentenceIdx = 0;
     this.streamAbortController = null;
     this.pretranslateInFlight = new Set();
+    this._startingPlayback = false;
 
     // Sleep timer state
     this.sleepMode = 'off'; // 'off' | '10' | '20' | '30' | 'end_of_page'
@@ -57,11 +58,24 @@ export class AudiobookController {
     });
 
     eventBus.on('audio:stateChanged', (st) => {
-      if (this.isActive && !st.isPlaying && !st.isLoading && !this.streamAbortController) {
-        // Player stopped externally
-        this.isActive = false;
-        eventBus.emit('audiobook:stateChanged', this.getSnapshot());
-      } else if (this.isActive) {
+      if (!this.isActive || this._startingPlayback) return;
+      if (!st.isPlaying && !st.isLoading && !this.streamAbortController) {
+        const watchedSession = this.activeSessionId;
+        queueMicrotask(() => {
+          const latest = stateManager.getState().audioState || {};
+          if (
+            this.isActive &&
+            !this._startingPlayback &&
+            this.activeSessionId === watchedSession &&
+            !latest.isPlaying &&
+            !latest.isLoading &&
+            !this.streamAbortController
+          ) {
+            this.isActive = false;
+            eventBus.emit('audiobook:stateChanged', this.getSnapshot());
+          }
+        });
+      } else {
         this._syncMediaSessionPlaybackState(st);
         eventBus.emit('audiobook:stateChanged', this.getSnapshot());
       }
@@ -383,12 +397,18 @@ export class AudiobookController {
       eventBus.emit('audiobook:stateChanged', this.getSnapshot());
     };
 
-    audioPlayer.speakBanglaChunks(initialSentences, {
-      id: 'streaming-audiobook',
-      rateOverride: state.bnSpeed,
-      onDone: onPageFinished
-    });
+    this._startingPlayback = true;
+    try {
+      audioPlayer.speakBanglaChunks(initialSentences, {
+        id: 'streaming-audiobook',
+        rateOverride: state.bnSpeed,
+        onDone: onPageFinished
+      });
+    } finally {
+      this._startingPlayback = false;
+    }
     this._updateMediaSessionMetadata();
+    eventBus.emit('audiobook:stateChanged', this.getSnapshot());
   }
 
   async pretranslatePageInBackground(pageNum) {

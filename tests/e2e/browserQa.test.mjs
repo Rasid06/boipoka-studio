@@ -139,6 +139,42 @@ async function startTestServer() {
         nuanceNote: 'এখানে "বিষণ্ণ আলো" বলতে ম্লান আলো বোঝানো হয়েছে।'
       };
     }
+    if (systemInstruction.includes('Exam & Quiz Coach')) {
+      return {
+        mcqs: [
+          {
+            question: 'What settled across the wide estuary of the Meghna at twilight?',
+            options: ['A luminous hush', 'A violent blizzard', 'A desert sandstorm', 'An industrial fog'],
+            correctIndex: 0,
+            explanation: 'প্রথম অনুচ্ছেদে স্পষ্ট বলা হয়েছে যে মেঘনার মোহনায় গোধূলিতে এক দীপ্তিময় নিস্তব্ধতা নেমে এসেছিল।'
+          },
+          {
+            question: 'What object did Nadia hold by the brass railing?',
+            options: ['A telescope', 'An old leather notebook', 'A compass', 'A lantern'],
+            correctIndex: 1,
+            explanation: 'নাদিয়া পিতলের রেলিংয়ের পাশে একটি পুরোনো চামড়ার নোটবুক হাতে দাঁড়িয়ে ছিলেন।'
+          }
+        ],
+        shortQa: [
+          {
+            question: 'নদীর স্রোত সম্পর্কে নাদিয়ার উপলব্ধি কী ছিল?',
+            modelAnswer: 'সহনশীল নদীগুলো শতাব্দীর পর শতাব্দী ধরে অব্যক্ত স্মৃতি বহন করে চলে।'
+          }
+        ]
+      };
+    }
+    if (systemInstruction.includes('Vision Reader')) {
+      return {
+        detectedLanguage: 'en',
+        extractedText: 'Literature remains an enduring sanctuary against fleeting time.',
+        translation: 'ক্ষণস্থায়ী সময়ের বিরুদ্ধে সাহিত্য চিরকালের এক নিরাপদ আশ্রয়স্থল।',
+        notes: 'এখানে সাহিত্যকে সময়ের প্রবাহের বিপরীতে এক স্থায়ী আশ্রয় হিসেবে তুলনা করা হয়েছে।',
+        vocabulary: [
+          { word: 'sanctuary', meaning: 'আশ্রয়স্থল', pos: 'noun' },
+          { word: 'fleeting', meaning: 'ক্ষণস্থায়ী', pos: 'adjective' }
+        ]
+      };
+    }
     return {
       title: 'পৃষ্ঠা অনুবাদ',
       paragraphs: ['বইপোকা পরীক্ষামূলক অনুবাদ — এটি একটি যাচাইকৃত বাংলা অনুবাদ।'],
@@ -180,6 +216,33 @@ async function startTestServer() {
             text: JSON.stringify(data),
             data,
             estimatedOutputTokens: 80
+          };
+        },
+        async generateStream(opts, onDelta) {
+          if (opts?.responseSchema) {
+            const data = buildMockPayload(opts.userPrompt, opts.systemInstruction);
+            const jsonText = JSON.stringify(data);
+            onDelta?.(jsonText);
+            return {
+              provider: 'gemini',
+              model: 'gemini-3.5-flash-lite',
+              latencyMs: 10,
+              text: jsonText,
+              data,
+              estimatedOutputTokens: 80
+            };
+          }
+          const s1 = 'মেঘনা নদীর মোহনায় গোধূলির মৃদু আলো ছড়িয়ে পড়ল। ';
+          const s2 = 'নাদিয়া পুরোনো নোটবুক হাতে নীরবে দাঁড়িয়ে রইল।';
+          onDelta?.(s1);
+          onDelta?.(s2);
+          return {
+            provider: 'gemini',
+            model: 'gemini-3.5-flash-lite',
+            latencyMs: 10,
+            text: s1 + s2,
+            data: null,
+            estimatedOutputTokens: 48
           };
         }
       }
@@ -1570,6 +1633,191 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
       );
 
       assert.deepEqual(pageErrors, [], `Unexpected page errors in right-side calibration test: ${pageErrors.join('; ')}`);
+      await context.close();
+    });
+
+    await t.test('9. BoiPoka v13 suite: Library Dashboard, EPUB tap-to-translate, Split-View, Quiz, Quote Card, Hands-Free AMOLED >=44px accessibility & Settings gate', async () => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => window.__BOIPOKA_BOOTED__ === true);
+
+      // 1. Verify v13 Library Dashboard: 6-Shortcut Dock, Word of the Day, and 3 bottom feature cards with 32x32 icon strictly ABOVE title
+      const libAudit = await page.evaluate(() => {
+        const dockItems = document.querySelectorAll('#libraryQuickDock > *').length;
+        const wodText = document.getElementById('wordOfDayContainer')?.textContent || '';
+        const featureCards = Array.from(
+          document.querySelectorAll('#emptyStateContainer .md\\:grid-cols-3 > div')
+        );
+        const cardAlignments = featureCards.map((card) => {
+          const iconBox = card.firstElementChild;
+          const titleEl = iconBox?.nextElementSibling;
+          const ir = iconBox?.getBoundingClientRect();
+          const tr = titleEl?.getBoundingClientRect();
+          return {
+            iconW: Math.round(ir?.width || 0),
+            iconH: Math.round(ir?.height || 0),
+            iconStrictlyAboveTitle: Boolean(ir && tr && ir.bottom <= tr.top + 2)
+          };
+        });
+        return { dockItems, hasWod: wodText.length > 15, cardAlignments };
+      });
+      assert.equal(libAudit.dockItems, 6, 'Library Quick Action Dock must expose 6 power shortcuts');
+      assert.equal(libAudit.hasWod, true, 'Word of the Day & Daily Reading Pulse card must render');
+      assert.equal(libAudit.cardAlignments.length, 3);
+      for (const ca of libAudit.cardAlignments) {
+        assert.equal(ca.iconW, 32, 'Feature card icon container width must be 32px');
+        assert.equal(ca.iconH, 32, 'Feature card icon container height must be 32px');
+        assert.equal(ca.iconStrictlyAboveTitle, true, 'Feature card 32x32 icon must sit strictly above title');
+      }
+
+      // 2. Instant Quick Translator Bar on Library Dashboard (Offline Dictionary priority -> instant Bangla)
+      await page.fill('#libQuickInput', 'ephemeral');
+      await page.click('#libQuickTranslateBtn');
+      await page.waitForSelector('#libQuickResultCard:not(.hidden)', { timeout: 5000 });
+      const quickBn = await page.textContent('#libQuickBanglaText');
+      assert.ok((quickBn || '').trim().length > 0, 'Quick Translator must render Bangla meaning');
+
+      // 3. Open Sample EPUB Book & verify reflowable rendering + Paragraph Tap-to-Translate (block 0 is <h1>, block 1 is first <p>)
+      await page.click('#openPdfMenuBtn');
+      await page.waitForSelector('#openPdfMenu:not(.hidden)');
+      await page.click('#menuSampleEpubBtn');
+      await page.waitForSelector('#epubReaderContainer:not(.hidden) .epub-para', { timeout: 10000 });
+      await page.hover('[data-epub-block-idx="1"]');
+      await page.click('[data-epub-translate-idx="1"]');
+      await page.waitForFunction(
+        () => {
+          const box = document.querySelector('[data-epub-bn-box="1"]');
+          const txt = document.querySelector('[data-epub-bn-text="1"]')?.textContent || '';
+          return box && !box.classList.contains('hidden') && txt.trim().length > 5 && !txt.includes('অনুবাদ হচ্ছে');
+        },
+        null,
+        { timeout: 8000 }
+      );
+
+      // 4. Side-by-Side Bilingual Split-View toggle, Quote Card HTML5 Canvas Maker, and Close
+      await page.click('#toggleSplitViewBtn');
+      await page.waitForSelector('#bilingualSplitPane:not(.hidden)', { timeout: 6000 });
+      await page.click('#splitQuoteCardBtn');
+      await page.waitForSelector('#quoteCardModal:not(.hidden)', { timeout: 5000 });
+      const canvasDim = await page.evaluate(() => {
+        const c = document.getElementById('quoteCardCanvas');
+        return { width: c?.width || 0, height: c?.height || 0 };
+      });
+      assert.equal(canvasDim.width, 1080, 'Quote Card HTML5 Canvas must render at 1080px high-DPI width');
+      assert.ok(canvasDim.height >= 1080);
+      await page.click('#closeQuoteCardBtn');
+      await page.waitForSelector('#quoteCardModal', { state: 'hidden', timeout: 4000 });
+      await page.click('#splitCloseBtn');
+      await page.waitForSelector('#bilingualSplitPane', { state: 'hidden', timeout: 4000 });
+
+      // 5. Studio Tab 8: Interactive AI Quiz generation, live grading score banner, and Reset Quiz
+      await page.click('#studioTabStrip [data-tab="quiz"]');
+      await page.click('#generateQuizBtn');
+      await page.waitForSelector('#quizArenaContainer [data-mcq-option="0"]', { timeout: 8000 });
+      await page.click('#quizArenaContainer [data-mcq-idx="0"][data-mcq-option="0"]');
+      await page.waitForSelector('#quizScoreBanner:not(.hidden)', { timeout: 4000 });
+      const scoreText = await page.textContent('#quizScoreBanner');
+      assert.match(scoreText || '', /1\s*\/\s*2/, `Live quiz score banner must grade selection (got: ${scoreText})`);
+      await page.click('#resetQuizBtn');
+
+      // 6. Streaming Bangla Audiobook + #000000 AMOLED Full-Screen Hands-Free Overlay (>= 44px touch targets)
+      const holdTtsRoute = async (route) => {
+        await new Promise((r) => setTimeout(r, 450));
+        await route.continue();
+      };
+      await page.route('**/api/tts', holdTtsRoute);
+      await page.click('#quickStartAudiobookBtn');
+      await page.waitForSelector('#audiobookMiniStrip:not(.hidden)', { timeout: 8000 });
+      await page.click('#openHandsFreeBtn');
+      await page.waitForSelector('#handsFreeOverlay:not(.hidden)', { timeout: 5000 });
+      const hfAudit = await page.evaluate(() => {
+        const overlay = document.getElementById('handsFreeOverlay');
+        const bg = getComputedStyle(overlay).backgroundColor;
+        const sentSize = parseFloat(getComputedStyle(document.getElementById('hfActiveSentence')).fontSize || '0');
+        const targetIds = [
+          'hfPrevSentenceBtn',
+          'hfPlayPauseBtn',
+          'hfNextSentenceBtn',
+          'hfSleepTimerBtn',
+          'hfSpeedBtn',
+          'hfAutoNextBtn',
+          'hfStopAudiobookBtn'
+        ];
+        const minHeight = Math.min(
+          ...targetIds.map((id) => document.getElementById(id)?.getBoundingClientRect().height || 0)
+        );
+        return { bg, sentSize, minHeight };
+      });
+      assert.equal(hfAudit.bg, 'rgb(0, 0, 0)', 'Hands-Free overlay must use true #000000 AMOLED black');
+      assert.ok(hfAudit.sentSize >= 22, `Active Bangla sentence must be >= 22px (got ${hfAudit.sentSize}px)`);
+      assert.ok(hfAudit.minHeight >= 44, `Hands-Free controls must meet >= 44px touch target accessibility (got ${hfAudit.minHeight}px)`);
+      await page.click('#hfStopAudiobookBtn');
+      await page.waitForSelector('#handsFreeOverlay', { state: 'hidden', timeout: 4000 });
+      await page.unroute('**/api/tts', holdTtsRoute);
+
+      // 7. Theme contrast check across AMOLED (#000000) & Light modes + 10-Category Settings Bangla search & Developer Mode Gate
+      await page.locator('header .theme-btn[data-theme="amoled"]').first().click();
+      await page.waitForFunction(
+        () =>
+          document.documentElement.dataset.uiTheme === 'amoled' &&
+          getComputedStyle(document.getElementById('readerViewport')).backgroundColor === 'rgb(0, 0, 0)',
+        null,
+        { timeout: 2500 }
+      );
+      await page.locator('header .theme-btn[data-theme="light"]').first().click();
+      await page.waitForFunction(
+        () => {
+          const bg = getComputedStyle(document.getElementById('readerViewport')).backgroundColor;
+          return document.documentElement.dataset.uiTheme === 'light' && bg !== 'rgb(0, 0, 0)' && bg !== 'rgb(11, 15, 20)';
+        },
+        null,
+        { timeout: 2500 }
+      );
+      await page.locator('header .theme-btn[data-theme="dark"]').first().click();
+
+      await page.click('#desktopWorkspaceMenuBtn');
+      await page.waitForSelector('#workspaceMenuPopover:not(.hidden)');
+      await page.click('#openSettingsBtn');
+      await page.waitForSelector('#settingsModal:not(.hidden)');
+
+      // Category I (Developer) must be hidden by default AND hidden from search until Developer Mode is toggled ON
+      const devHiddenInitially = await page.evaluate(() =>
+        document.getElementById('cat-developer')?.classList.contains('hidden')
+      );
+      assert.equal(devHiddenInitially, true, 'Category I (Developer Settings) must be hidden by default');
+
+      await page.fill('#settingsSearchInput', 'ডেভেলপার');
+      const devSearchBlocked = await page.evaluate(() => ({
+        devHidden: document.getElementById('cat-developer')?.classList.contains('hidden'),
+        emptyShown: !document.getElementById('settingsSearchEmptyState')?.classList.contains('hidden')
+      }));
+      assert.equal(devSearchBlocked.devHidden, true, 'Developer settings must stay hidden in search when Developer Mode is OFF');
+      assert.equal(devSearchBlocked.emptyShown, true, 'Search must show empty state for gated developer query when OFF');
+
+      // Offline Bangla keyword search ("কণ্ঠ") filters instantaneously to Category E (Audio & Voice)
+      await page.fill('#settingsSearchInput', 'কণ্ঠ');
+      const bnAudioFiltered = await page.evaluate(() => ({
+        audioVisible: !document.getElementById('cat-audio')?.classList.contains('hidden'),
+        appearanceHidden: document.getElementById('cat-appearance')?.classList.contains('hidden')
+      }));
+      assert.equal(bnAudioFiltered.audioVisible, true, 'Bangla search "কণ্ঠ" must reveal Category E (Audio)');
+      assert.equal(bnAudioFiltered.appearanceHidden, true, 'Bangla search "কণ্ঠ" must hide unrelated categories');
+
+      // Clear search, enable Developer Mode in Category J, and verify Category I unlocks
+      await page.fill('#settingsSearchInput', '');
+      await page.check('#developerModeToggle');
+      const devUnlocked = await page.evaluate(() =>
+        !document.getElementById('cat-developer')?.classList.contains('hidden')
+      );
+      assert.equal(devUnlocked, true, 'Enabling Developer Mode toggle must unlock Category I');
+      await page.uncheck('#developerModeToggle');
+      await page.click('#closeSettingsBtn');
+
+      assert.deepEqual(pageErrors, [], `Unexpected page errors in v13 E2E suite: ${pageErrors.join('; ')}`);
       await context.close();
     });
   } finally {
