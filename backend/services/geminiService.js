@@ -29,6 +29,25 @@ export function buildThinkingConfig(modelId, speedMode = 'fast') {
   return null;
 }
 
+function parseStructuredJsonOutput(rawText) {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch (firstErr) {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw firstErr;
+  }
+}
+
 export class GeminiServerService {
   constructor(config = {}) {
     this.apiKey = String(
@@ -261,13 +280,7 @@ export class GeminiServerService {
         };
       }
 
-      const cleanedJson = textPart
-        .trim()
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/\s*```$/i, '')
-        .trim();
-      const data = JSON.parse(cleanedJson);
+      const data = parseStructuredJsonOutput(textPart);
       return {
         text: textPart.trim(),
         data,
@@ -304,6 +317,7 @@ export class GeminiServerService {
       thinkingSpeed = 'fast',
       systemInstruction = '',
       userPrompt = '',
+      inlineImage = null,
       responseSchema = null,
       temperature = 0.25,
       maxOutputTokens = null,
@@ -422,50 +436,59 @@ export class GeminiServerService {
       let sseBuffer = '';
       let fullText = '';
 
+      const processSseLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const jsonStr = trimmed.slice(5).trim();
+        if (!jsonStr || jsonStr === '[DONE]') return;
+        try {
+          const evt = JSON.parse(jsonStr);
+          const delta =
+            evt?.candidates?.[0]?.content?.parts
+              ?.map((p) => (typeof p.text === 'string' ? p.text : ''))
+              .join('') || '';
+          if (delta) {
+            fullText += delta;
+            if (typeof onDelta === 'function') onDelta(delta, fullText);
+          }
+        } catch {
+          // Skip incomplete SSE chunk
+        }
+      };
+
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done) {
+          sseBuffer += decoder.decode();
+          if (sseBuffer.trim()) {
+            for (const tailLine of sseBuffer.split(/\r?\n/)) {
+              processSseLine(tailLine);
+            }
+          }
+          break;
+        }
         sseBuffer += decoder.decode(value, { stream: true });
         const lines = sseBuffer.split(/\r?\n/);
         sseBuffer = lines.pop() || '';
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data:')) continue;
-          const jsonStr = trimmed.slice(5).trim();
-          if (!jsonStr || jsonStr === '[DONE]') continue;
-          try {
-            const evt = JSON.parse(jsonStr);
-            const delta = evt?.candidates?.[0]?.content?.parts
-              ?.map((p) => (typeof p.text === 'string' ? p.text : ''))
-              .join('') || '';
-            if (delta) {
-              fullText += delta;
-              if (typeof onDelta === 'function') onDelta(delta, fullText);
-            }
-          } catch {
-            // Skip incomplete SSE chunk
-          }
+          processSseLine(line);
         }
       }
 
       if (!fullText.trim()) {
-        const err = new Error('AI provider returned an empty stream.');
-        err.httpStatus = 502;
-        err.code = 'EMPTY_UPSTREAM_RESPONSE';
-        throw err;
+        return this.generate({ ...options, model: targetModel, skipThinking, triedModels });
       }
 
       const latencyMs = Date.now() - startTs;
       const estimatedOutputTokens = Math.ceil(fullText.length / 4);
       let data = null;
       if (responseSchema) {
-        const cleanedJson = fullText
-          .trim()
-          .replace(/^```json\s*/i, '')
-          .replace(/^```\s*/i, '')
-          .replace(/\s*```$/i, '')
-          .trim();
-        data = JSON.parse(cleanedJson);
+        try {
+          data = parseStructuredJsonOutput(fullText);
+        } catch {
+          // If SSE truncated structured JSON, recover transparently via single-shot generate()
+          return this.generate({ ...options, model: targetModel, skipThinking, triedModels });
+        }
       }
 
       return {

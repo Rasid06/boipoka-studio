@@ -202,7 +202,7 @@ export class ApiClient {
       } catch {
         parsed = null;
       }
-      if (response.status >= 502 && response.status <= 504) {
+      if (response.status >= 500 && response.status <= 504 && parsed?.code !== 'BACKEND_NOT_CONFIGURED') {
         return this.generate(payload, signal);
       }
       const errCode = parsed?.code || 'API_ERROR';
@@ -246,6 +246,9 @@ export class ApiClient {
             if (!evt.ok) {
               const status = evt.status || 503;
               const code = evt.code || 'UPSTREAM_ERROR';
+              if (status >= 500 && code !== 'BACKEND_NOT_CONFIGURED') {
+                return this.generate(payload, signal);
+              }
               const msg = evt.error || 'AI streaming request failed.';
               const streamErr = new AppError({
                 category: status === 429 ? ERROR_CATEGORIES.API_RATE_LIMIT : status >= 500 ? ERROR_CATEGORIES.BACKEND_UNAVAILABLE : ERROR_CATEGORIES.API_ERROR,

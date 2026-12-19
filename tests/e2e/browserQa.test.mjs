@@ -898,11 +898,15 @@ test('Phase 4 Browser QA: zero-CDN local assets, 8 viewports, RTL, focus, and PD
         mimeType: 'application/pdf',
         buffer: outOfOrderPdf
       });
-      await page.waitForSelector('.pdf-page-wrapper[data-page-number="1"] .textLayer .endOfContent', {
-        state: 'attached',
-        timeout: 10000
-      });
-      await page.waitForTimeout(220);
+      await page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .textLayer span')).some((s) =>
+            (s.textContent || '').includes('First')
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      await page.waitForTimeout(120);
       const line1Boxes = await page.evaluate(() => {
         document.getElementById('selectionMiniBar')?.classList.add('hidden');
         const spans = Array.from(document.querySelectorAll('.pdf-page-wrapper[data-page-number="1"] .textLayer span'));

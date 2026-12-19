@@ -58,6 +58,7 @@ import {
 import { getSpoilerFreeSamplePages } from '../../js/ui/recapUI.js';
 import { QUOTE_CARD_THEMES, renderQuoteCardToCanvas } from '../../js/ui/quoteCardUI.js';
 import { SplitViewUI, splitTranslationSentences } from '../../js/ui/splitViewUI.js';
+import { GeminiServerService } from '../../backend/services/geminiService.js';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 
@@ -592,4 +593,103 @@ test('v13 Suite 7: Quiz grading, deterministic Word of the Day, SM-2 scheduling,
   assert.deepEqual(splitSents, ['প্রথম বাংলা বাক্য।', 'দ্বিতীয় বাক্যটি কি স্পষ্ট?', 'তৃতীয় বাক্য!']);
   const splitUi = new SplitViewUI();
   assert.equal(splitUi.isOpen, false);
+});
+
+test('v13 Suite 8: GeminiServerService.generateStream handles passage responseSchema, trailing SSE lines & truncated stream recovery without HTTP 500', async () => {
+  const encoder = new TextEncoder();
+
+  // 1. Structured passage translation via generateStream (no inlineImage passed -> must NOT throw ReferenceError)
+  const sseChunks = [
+    'data: {"candidates":[{"content":{"parts":[{"text":"{\\"translatedText\\":\\"এই বইটি আমার চোখের নূর হারিস ও ফারাহ"}]},"index":0}]}\n\n',
+    // Final SSE line intentionally has NO trailing newline to verify stream tail flush
+    'data: {"candidates":[{"content":{"parts":[{"text":" এবং আফগানিস্তানের নারীদের উদ্দেশ্যে উৎসর্গীকৃত।\\",\\"nuanceNote\\":\\"নূর অর্থ আলো।\\"}"}]},"index":0}]}'
+  ];
+
+  const geminiSvc = new GeminiServerService({
+    apiKey: 'test-gemini-server-key',
+    defaultModel: 'gemini-3.5-flash-lite',
+    fetchImpl: async (url) => {
+      assert.ok(String(url).includes(':streamGenerateContent?alt=sse'));
+      let idx = 0;
+      const stream = new ReadableStream({
+        pull(controller) {
+          if (idx < sseChunks.length) {
+            controller.enqueue(encoder.encode(sseChunks[idx++]));
+          } else {
+            controller.close();
+          }
+        }
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    }
+  });
+
+  const deltas = [];
+  const streamRes = await geminiSvc.generateStream(
+    {
+      model: 'gemini-flash-lite-latest',
+      thinkingSpeed: 'fast',
+      systemInstruction: 'Translate into literary Bangla JSON.',
+      userPrompt: 'This book is dedicated to Haris and Farah, both the noor of my eyes, and to the women of Afghanistan.',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          translatedText: { type: 'STRING' },
+          nuanceNote: { type: 'STRING' }
+        },
+        required: ['translatedText']
+      }
+    },
+    (delta) => deltas.push(delta)
+  );
+
+  assert.equal(deltas.length, 2);
+  assert.ok(streamRes.data?.translatedText.includes('আফগানিস্তানের নারীদের'));
+  assert.equal(streamRes.model, 'gemini-flash-lite-latest');
+
+  // 2. Truncated SSE structured JSON transparently recovers via single-shot generate()
+  let fallbackGenerateCalled = false;
+  const recoveringSvc = new GeminiServerService({
+    apiKey: 'test-gemini-server-key',
+    fetchImpl: async (url) => {
+      if (String(url).includes(':streamGenerateContent')) {
+        const brokenStream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"{\\"translatedText\\":\\"অসম্পূর্ণ"}]}]}\n\n')
+            );
+            controller.close();
+          }
+        });
+        return new Response(brokenStream, { status: 200 });
+      }
+      fallbackGenerateCalled = true;
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: '{"translatedText":"সম্পূর্ণ বাংলা অনুবাদ।","nuanceNote":""}' }]
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+  });
+
+  const recovered = await recoveringSvc.generateStream({
+    model: 'gemini-flash-lite-latest',
+    userPrompt: 'Test passage',
+    responseSchema: {
+      type: 'OBJECT',
+      properties: { translatedText: { type: 'STRING' } }
+    }
+  });
+  assert.equal(fallbackGenerateCalled, true, 'Truncated SSE JSON must recover via single-shot generate()');
+  assert.equal(recovered.data?.translatedText, 'সম্পূর্ণ বাংলা অনুবাদ।');
 });

@@ -668,6 +668,9 @@ export class TranslationUI {
       }
     }
 
+    if (this.els.lookupSourceBadge) {
+      this.els.lookupSourceBadge.textContent = mode === 'book-ai' ? '📖 Translating...' : '⚡ Translating...';
+    }
     if (this.els.sbWordTitle && text) {
       this.els.sbWordTitle.textContent = text;
     }
@@ -970,6 +973,9 @@ export class TranslationUI {
     };
 
     this.errorCallbacks.sidebar = { onRetry, onFallback };
+    if (this.els.lookupSourceBadge) {
+      this.els.lookupSourceBadge.textContent = '⚠️ Error';
+    }
     this.els.sidebarLookupLoading?.classList.add('hidden');
     this.els.sidebarLookupEmpty?.classList.add('hidden');
     this.els.sidebarLookupContent?.classList.add('hidden');
